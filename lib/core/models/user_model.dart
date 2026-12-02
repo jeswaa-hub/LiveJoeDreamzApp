@@ -16,6 +16,9 @@ class UserModel {
   final int badgePoints;
   final bool showInDirectory;
   final String? tier;
+  final int? adminRoleId;
+  final String? adminRoleName;
+  final Map<String, bool> adminPermissions;
   final bool hasAdminAccess;
   final bool hasJournalAccess;
   final bool isFreeTier;
@@ -47,6 +50,9 @@ class UserModel {
     this.badgePoints = 0,
     this.showInDirectory = true,
     this.tier,
+    this.adminRoleId,
+    this.adminRoleName,
+    this.adminPermissions = const {},
     this.hasAdminAccess = false,
     this.hasJournalAccess = false,
     this.isFreeTier = true,
@@ -149,6 +155,11 @@ class UserModel {
           json['show_in_directory'] == true ||
           json['show_in_directory'] == 1,
       tier: json['tier'],
+      adminRoleId: (json['admin_role_id'] as num?)?.toInt(),
+      adminRoleName: json['admin_role_name']?.toString(),
+      adminPermissions: json['admin_permissions'] is Map
+          ? (json['admin_permissions'] as Map).map((k, v) => MapEntry(k.toString(), v == true || v == 1))
+          : const {},
       hasAdminAccess: isAdmin,
       hasJournalAccess: journalAccess,
       isFreeTier: freeTier,
@@ -184,4 +195,12 @@ class UserModel {
   }
 
   bool get isTierMember => hasCommunityAccess || (!isFreeTier && tier != null && tier != 'free' && tier != 'guest' && tier!.isNotEmpty);
+
+  bool get isSuperAdmin => role.toLowerCase() == 'super_admin';
+  bool get isAdmin => role.toLowerCase() == 'admin' || isSuperAdmin || hasAdminAccess;
+
+  bool hasAdminPermission(String key) {
+    if (isSuperAdmin) return true;
+    return adminPermissions[key] == true;
+  }
 }

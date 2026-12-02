@@ -4,7 +4,7 @@ import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dream_community_app/features/auth/services/auth_service.dart';
 import 'package:dream_community_app/features/profile/screens/edit_profile_screen.dart';
-import 'package:dream_community_app/features/profile/screens/about_screen.dart';
+import 'package:dream_community_app/features/admin/screens/admin_dashboard_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final UserModel user;
@@ -116,7 +116,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
-          const SizedBox(height: 32),
+          const SizedBox(height: 16),
+
+          // ── ADMIN CONSOLE (Admins only) ──
+          if (widget.user.isAdmin) ...[
+            _settingsCard(
+              child: Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  onTap: () {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
+                      (route) => false,
+                    );
+                  },
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  leading: const Icon(Icons.shield_rounded, color: AppColors.cyan, size: 22),
+                  title: Text(
+                    'Admin Console',
+                    style: AppColors.soraBold(14).copyWith(color: AppColors.cyan),
+                  ),
+                  subtitle: Text(
+                    'Executive KPIs, staff tracking & user management',
+                    style: AppColors.geistRegular(11).copyWith(color: AppColors.textMuted),
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: AppColors.cyan, size: 20),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          const SizedBox(height: 16),
 
           // ── LOGOUT BUTTON ──
           GestureDetector(

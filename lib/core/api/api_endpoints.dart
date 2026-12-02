@@ -15,6 +15,7 @@ class ApiEndpoints {
   static const String activities = '/mobile/activities';
   static const String journals = '/mobile/journals';
   static const String podcasts = '/mobile/podcasts';
+  static const String musicVideos = '/mobile/music-videos';
 
   // Community
   static const String events = '/mobile/events';
@@ -49,4 +50,30 @@ class ApiEndpoints {
 
   // Book Club
   static const String bookClub = '/mobile/book-club';
+
+  // Admin Dashboard & Console
+  static const String adminDashboardStats = '/admin/dashboard-stats';
+  static const String adminUsers = '/admin/users';
+  static String adminUpdateUserRole(dynamic userId) => '/admin/users/$userId/role';
+  static const String adminRoles = '/admin/roles';
+  static String adminRole(dynamic roleId) => '/admin/roles/$roleId';
+
+  // Time Tracking Workspace (Admin & Super Admin Exclusive)
+  static const String timeTrackingStatus = '/time-tracking/status';
+  static const String timeTrackingClockIn = '/time-tracking/clock-in';
+  static const String timeTrackingBreakStart = '/time-tracking/break/start';
+  static const String timeTrackingBreakResume = '/time-tracking/break/resume';
+  static const String timeTrackingShiftNote = '/time-tracking/shift-note';
+  static const String timeTrackingClockOut = '/time-tracking/clock-out';
+  static String timeTrackingStaffLimits(dynamic userId) => '/time-tracking/staff/$userId/limits';
+  static const String timeTrackingProjects = '/time-tracking/projects';
+  static String timeTrackingProject(dynamic id) => '/time-tracking/projects/$id';
+  static const String timeTrackingWeeklyTimesheet = '/time-tracking/weekly-timesheet';
+  static const String timeTrackingMonthlyTimesheet = '/time-tracking/monthly-timesheet';
+  static const String timeTrackingManualTime = '/time-tracking/manual-time';
+  static String timeTrackingLog(dynamic id) => '/time-tracking/logs/$id';
+  static const String timeTrackingEodReports = '/time-tracking/eod-reports';
+  static String timeTrackingEodReport(dynamic id) => '/time-tracking/eod-reports/$id';
+  static String timeTrackingEodReview(dynamic id) => '/time-tracking/eod-reports/$id/review';
+  static String timeTrackingForceClockOut(dynamic logId) => '/time-tracking/logs/$logId/force-clock-out';
 }

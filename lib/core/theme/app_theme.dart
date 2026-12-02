@@ -22,6 +22,7 @@ class AppColors {
   static TextStyle soraMedium(double size) => GoogleFonts.sora(fontSize: size, fontWeight: FontWeight.w500, color: textPrimary);
   static TextStyle geistBold(double size) => GoogleFonts.geist(fontSize: size, fontWeight: FontWeight.w700, color: textPrimary);
   static TextStyle geistMedium(double size) => GoogleFonts.geist(fontSize: size, fontWeight: FontWeight.w500, color: textPrimary);
+  static TextStyle geistRegular(double size) => GoogleFonts.geist(fontSize: size, fontWeight: FontWeight.w400, color: textPrimary);
   static TextStyle hankenBold(double size) => GoogleFonts.hankenGrotesk(fontSize: size, fontWeight: FontWeight.w700, color: textPrimary);
   static TextStyle hankenSemiBold(double size) => GoogleFonts.hankenGrotesk(fontSize: size, fontWeight: FontWeight.w600, color: textPrimary);
   static TextStyle hankenMedium(double size) => GoogleFonts.hankenGrotesk(fontSize: size, fontWeight: FontWeight.w500, color: textPrimary);

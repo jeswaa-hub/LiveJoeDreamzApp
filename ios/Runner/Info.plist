@@ -15,7 +15,7 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>dream_community_app</string>
+		<string>LiveJoeDreamz</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -72,11 +72,8 @@
 		<string>DREAM Community requires photo library access to upload photos for your profile and journal entries.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>DREAM Community requires microphone access for recording audio reflections and video notes.</string>
-		<key>NSAppTransportSecurity</key>
-		<dict>
-			<key>NSAllowsArbitraryLoads</key>
-			<true/>
-		</dict>
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
 		<key>UIStatusBarHidden</key>
 		<false/>
 	</dict>

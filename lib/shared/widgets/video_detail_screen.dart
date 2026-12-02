@@ -74,7 +74,11 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
           .toList();
     }
 
-    _player = Player();
+    _player = Player(
+      configuration: const PlayerConfiguration(
+        bufferSize: 64 * 1024 * 1024,
+      ),
+    );
     _controller = VideoController(
       _player,
       configuration: const VideoControllerConfiguration(

@@ -7,6 +7,7 @@ import 'package:dream_community_app/features/media/screens/media_screen.dart';
 import 'package:dream_community_app/features/journal/screens/journal_screen.dart';
 import 'package:dream_community_app/features/book_club/screens/book_club_screen.dart';
 import 'package:dream_community_app/features/profile/screens/profile_screen.dart';
+import 'package:dream_community_app/features/admin/screens/admin_dashboard_screen.dart';
 import 'package:dream_community_app/shared/widgets/tier_lock_modal.dart';
 import 'package:dream_community_app/shared/widgets/curved_bubble_nav_bar.dart';
 import 'package:dream_community_app/features/auth/services/auth_service.dart';
@@ -28,6 +29,7 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
   int _previousIndex = 0;
   bool _hasJournalAccess = false;
   bool _hasCommunityAccess = false;
+  bool _isAdmin = false;
   bool _isJournalCoverActive = true;
 
   final GlobalKey<HomeContentState> _homeKey = GlobalKey<HomeContentState>();
@@ -164,6 +166,7 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
           setState(() {
             _hasJournalAccess = hasJournal;
             _hasCommunityAccess = hasComm;
+            _isAdmin = isAdmin;
           });
         }
       }
@@ -176,11 +179,12 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
         final rawTier = (user.tier ?? 'free').toLowerCase().trim();
         final isNonFreeTier = rawTier.isNotEmpty && rawTier != 'free' && rawTier != 'guest';
         final isNonJournalTier = isNonFreeTier && rawTier != 'journal';
-        final isAdmin = user.hasAdminAccess || user.role == 'admin' || user.role == 'super_admin';
+        final isAdmin = user.isAdmin;
 
         setState(() {
           _hasJournalAccess = user.hasJournalAccess || isNonFreeTier || isAdmin;
           _hasCommunityAccess = user.hasCommunityAccess || isNonJournalTier || isAdmin;
+          _isAdmin = isAdmin;
         });
       }
     } catch (_) {}
@@ -333,6 +337,50 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
                 ),
               ),
             ),
+            // Floating Return to Admin Console Pill for Authorized Admins
+            if (_isAdmin && !hideNavBar)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 8,
+                right: 14,
+                child: GestureDetector(
+                  onTap: () {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
+                      (route) => false,
+                    );
+                  },
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D172A).withOpacity(0.92),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.cyan.withOpacity(0.4), width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.cyan.withOpacity(0.2),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.shield_rounded, size: 14, color: AppColors.cyan),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Admin Console',
+                          style: AppColors.geistBold(10).copyWith(
+                            color: AppColors.cyan,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

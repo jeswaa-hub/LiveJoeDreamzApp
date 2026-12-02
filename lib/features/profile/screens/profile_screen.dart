@@ -5,12 +5,16 @@ import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dream_community_app/core/widgets/dream_toast.dart';
 import 'package:dream_community_app/features/auth/services/auth_service.dart';
 import 'package:dream_community_app/features/profile/screens/settings_screen.dart';
+import 'package:dream_community_app/features/profile/screens/edit_profile_screen.dart';
+import 'package:dream_community_app/features/admin/widgets/admin_user_roles_sheet.dart';
 import 'package:dream_community_app/features/community_tier/screens/community_tier_screen.dart';
 import 'package:dream_community_app/features/profile/widgets/change_password_modal.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final bool showBackButton;
+
+  const ProfileScreen({super.key, this.showBackButton = false});
 
   @override
   State<ProfileScreen> createState() => ProfileScreenState();
@@ -183,6 +187,8 @@ class ProfileScreenState extends State<ProfileScreen>
 
   @override
   Widget build(BuildContext context) {
+    final bool isAdmin = _user?.isAdmin == true;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -196,24 +202,426 @@ class ProfileScreenState extends State<ProfileScreen>
                 backgroundColor: AppColors.surface,
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  child: Column(
-                    children: [
-                      _buildTopBar(),
-                      const SizedBox(height: 12),
-                      _buildHeroIdentity(),
-                      const SizedBox(height: 20),
-                      _buildMetricsBento(),
-                      const SizedBox(height: 20),
-                      _buildAccountCredentialsBento(),
-                      const SizedBox(height: 20),
-                      _buildBioBento(),
-                      const SizedBox(height: 24),
-                      _buildLogout(),
-                      const SizedBox(height: 110), // Bottom nav safe padding
-                    ],
-                  ),
+                  child: isAdmin
+                      ? _buildAdminProfileContent()
+                      : Column(
+                          children: [
+                            _buildTopBar(),
+                            const SizedBox(height: 12),
+                            _buildHeroIdentity(),
+                            const SizedBox(height: 20),
+                            _buildMetricsBento(),
+                            const SizedBox(height: 20),
+                            _buildAccountCredentialsBento(),
+                            const SizedBox(height: 20),
+                            _buildBioBento(),
+                            const SizedBox(height: 24),
+                            _buildLogout(),
+                            const SizedBox(height: 110), // Bottom nav safe padding
+                          ],
+                        ),
                 ),
               ),
+      ),
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // EXECUTIVE ADMIN & SUPER ADMIN PROFILE CONTENT
+  // ─────────────────────────────────────────────────────────────
+  Widget _buildAdminProfileContent() {
+    final isSuper = _user?.isSuperAdmin ?? false;
+    final roleColor = isSuper ? const Color(0xFFF59E0B) : AppColors.cyan;
+
+    return Column(
+      children: [
+        _buildAdminTopBar(isSuper),
+        const SizedBox(height: 14),
+        _buildAdminHeroIdentity(isSuper, roleColor),
+        const SizedBox(height: 18),
+        _buildAdminAuthorityBento(isSuper, roleColor),
+        const SizedBox(height: 18),
+        _buildAdminToolsBento(isSuper, roleColor),
+        const SizedBox(height: 18),
+        _buildAccountCredentialsBento(),
+        const SizedBox(height: 18),
+        _buildBioBento(),
+        const SizedBox(height: 24),
+        _buildLogout(),
+        const SizedBox(height: 110),
+      ],
+    );
+  }
+
+  Widget _buildAdminTopBar(bool isSuper) {
+    final roleColor = isSuper ? const Color(0xFFF59E0B) : AppColors.cyan;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Row(
+        children: [
+          if (widget.showBackButton || Navigator.canPop(context)) ...[
+            GestureDetector(
+              onTap: () => Navigator.pop(context),
+              child: Container(
+                margin: const EdgeInsets.only(right: 14),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D1527),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0x22FFFFFF)),
+                ),
+                child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
+              ),
+            ),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('Executive Profile', style: AppColors.soraBold(20)),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                      decoration: BoxDecoration(
+                        color: roleColor.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: roleColor.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        isSuper ? 'SUPER ADMIN' : 'ADMIN',
+                        style: AppColors.geistBold(9).copyWith(color: roleColor, letterSpacing: 0.8),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isSuper ? 'Master Console & System Administration' : 'Operations Management & Staff Oversight',
+                  style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          GestureDetector(
+            onTap: _navigateToSettings,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D1527),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0x22FFFFFF)),
+              ),
+              child: const Icon(Icons.settings_outlined, color: Colors.white, size: 20),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdminHeroIdentity(bool isSuper, Color roleColor) {
+    final name = _user?.name ?? 'Admin';
+    final rawUsername = _user?.username;
+    final username = (rawUsername != null && rawUsername.isNotEmpty)
+        ? '@$rawUsername'
+        : '@${name.replaceAll(' ', '').toLowerCase()}';
+    final email = _user?.email ?? '';
+    final initial = _user?.initials ?? 'A';
+    final hasAvatar = _user?.resolvedAvatarUrl != null && _user!.resolvedAvatarUrl!.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF0F1A30), Color(0xFF081120)],
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: roleColor.withValues(alpha: 0.3), width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: roleColor.withValues(alpha: 0.08),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            // Executive Avatar Ring
+            AnimatedBuilder(
+              animation: _pulseController,
+              builder: (context, _) {
+                final v = _pulseController.value;
+                return Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: roleColor.withValues(alpha: 0.6 + v * 0.4),
+                      width: 2.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: roleColor.withValues(alpha: 0.2 + v * 0.2),
+                        blurRadius: 16 + v * 6,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(4),
+                  child: ClipOval(
+                    child: hasAvatar
+                        ? Image.network(
+                            _user!.resolvedAvatarUrl!,
+                            width: 84,
+                            height: 84,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _buildAvatarFallback(initial),
+                          )
+                        : _buildAvatarFallback(initial),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+
+            // User Name
+            Text(
+              name,
+              textAlign: TextAlign.center,
+              style: AppColors.soraBold(20).copyWith(letterSpacing: -0.2),
+            ),
+            const SizedBox(height: 4),
+
+            // User Handle & Email Pill
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    username,
+                    style: AppColors.geistBold(13).copyWith(color: roleColor),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 3,
+                  height: 3,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Color(0x44FFFFFF),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: GestureDetector(
+                    onTap: () {
+                      if (email.isNotEmpty) {
+                        Clipboard.setData(ClipboardData(text: email));
+                        DreamToast.success(context, 'Email copied to clipboard!');
+                      }
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            email,
+                            style: AppColors.geistMedium(12).copyWith(color: AppColors.textMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.copy_rounded, color: AppColors.textMuted.withValues(alpha: 0.5), size: 12),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Official Authority Badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: roleColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: roleColor.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isSuper ? Icons.admin_panel_settings_rounded : Icons.shield_rounded,
+                    color: roleColor,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isSuper ? 'FULL PLATFORM MASTER ACCESS' : 'OPERATIONS & STAFF CLEARANCE',
+                    style: AppColors.geistBold(10).copyWith(
+                      color: roleColor,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminAuthorityBento(bool isSuper, Color roleColor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0D1527),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0x1FFFFFFF)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            _metricColumn('ROLE', isSuper ? 'Super Admin' : 'Admin', isCyan: true),
+            _verticalDivider(),
+            _metricColumn('CLEARANCE', isSuper ? 'Level 1' : 'Operations'),
+            _verticalDivider(),
+            _metricColumn('OVERSIGHT', isSuper ? 'Full System' : 'Staff & Media'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAdminToolsBento(bool isSuper, Color roleColor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'ADMINISTRATIVE CONTROLS',
+            style: AppColors.geistBold(11).copyWith(
+              color: AppColors.textMuted,
+              letterSpacing: 1.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D1527),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0x1FFFFFFF)),
+            ),
+            child: Column(
+              children: [
+                if (isSuper) ...[
+                  _adminActionTile(
+                    icon: Icons.admin_panel_settings_rounded,
+                    iconColor: const Color(0xFFF59E0B),
+                    title: 'User Roles & Staff Authorizations',
+                    subtitle: 'Promote, demote, or assign admin permissions',
+                    onTap: () {
+                      AdminUserRolesSheet.show(context, onRoleUpdated: _loadUser);
+                    },
+                  ),
+                  _rowDivider(),
+                ],
+                _adminActionTile(
+                  icon: Icons.edit_note_rounded,
+                  iconColor: AppColors.cyan,
+                  title: 'Edit Executive Details',
+                  subtitle: 'Update phone number, location, and bio',
+                  onTap: () async {
+                    if (_user != null) {
+                      final updated = await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => EditProfileScreen(user: _user!)),
+                      );
+                      if (updated == true) _loadUser();
+                    }
+                  },
+                ),
+                _rowDivider(),
+                _adminActionTile(
+                  icon: Icons.lock_reset_rounded,
+                  iconColor: AppColors.cyan,
+                  title: 'Security Password',
+                  subtitle: 'Update account password and credentials',
+                  onTap: _showChangePasswordModal,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _adminActionTile({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: AppColors.soraBold(13).copyWith(color: Colors.white)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: AppColors.geistRegular(11).copyWith(color: AppColors.textMuted)),
+                ],
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white30, size: 14),
+          ],
+        ),
       ),
     );
   }
@@ -226,6 +634,21 @@ class ProfileScreenState extends State<ProfileScreen>
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
       child: Row(
         children: [
+          if (widget.showBackButton || Navigator.canPop(context)) ...[
+            GestureDetector(
+              onTap: () => Navigator.pop(context),
+              child: Container(
+                margin: const EdgeInsets.only(right: 14),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D1527),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0x22FFFFFF)),
+                ),
+                child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
+              ),
+            ),
+          ],
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

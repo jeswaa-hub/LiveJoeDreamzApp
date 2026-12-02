@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
+import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dream_community_app/features/home/screens/community_hub_screen.dart';
+import 'package:dream_community_app/features/admin/screens/admin_dashboard_screen.dart';
 import 'package:dream_community_app/features/community_tier/screens/community_tier_screen.dart';
 import 'package:dream_community_app/shared/widgets/space_background.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
@@ -128,7 +131,19 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
       if (!mounted) return;
       if (token != null && token.isNotEmpty) {
         PendingApprovalSyncService.instance.checkAndResumePending();
-        _destinationWidget = const CommunityHubScreen(initialIndex: 0);
+        final rawUser = prefs.getString('user_data');
+        bool isAdmin = false;
+        if (rawUser != null && rawUser.isNotEmpty) {
+          try {
+            final user = UserModel.fromJson(jsonDecode(rawUser));
+            isAdmin = user.isAdmin;
+          } catch (_) {}
+        }
+        if (isAdmin) {
+          _destinationWidget = const AdminDashboardScreen();
+        } else {
+          _destinationWidget = const CommunityHubScreen(initialIndex: 0);
+        }
       } else {
         _destinationWidget = const CommunityTierScreen();
       }

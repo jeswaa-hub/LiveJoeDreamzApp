@@ -8,6 +8,7 @@ import 'package:dream_community_app/core/api/dio_client.dart';
 import 'package:dream_community_app/features/auth/screens/register_screen.dart';
 import 'package:dream_community_app/features/auth/services/auth_service.dart';
 import 'package:dream_community_app/features/home/screens/community_hub_screen.dart';
+import 'package:dream_community_app/features/admin/screens/admin_dashboard_screen.dart';
 import 'package:dream_community_app/shared/widgets/space_background.dart';
 import 'package:dream_community_app/shared/widgets/app_toast.dart';
 import 'package:dream_community_app/shared/widgets/loading_overlay.dart';
@@ -108,7 +109,11 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
         PendingApprovalSyncService.instance.checkAndResumePending();
         AppToast.show(context, 'Welcome back, ${result.user!.name}!', type: ToastType.success);
         if (mounted) {
-          Navigator.of(context).pushReplacement(AppRoutes.minimalistTransition(const CommunityHubScreen(initialIndex: 0)));
+          if (result.user?.isAdmin == true) {
+            Navigator.of(context).pushReplacement(AppRoutes.minimalistTransition(const AdminDashboardScreen()));
+          } else {
+            Navigator.of(context).pushReplacement(AppRoutes.minimalistTransition(const CommunityHubScreen(initialIndex: 0)));
+          }
         }
       } else {
         AppToast.show(context, result.error ?? 'Login failed', type: ToastType.error);
