@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dream_community_app/core/api/dio_client.dart';
 import 'package:dream_community_app/core/api/api_endpoints.dart';
 import 'package:dream_community_app/core/services/local_notification_service.dart';
+import 'package:dream_community_app/features/chat/screens/chat_screen.dart';
+import 'package:dream_community_app/features/profile/services/notification_service.dart';
 import 'package:dream_community_app/shared/widgets/in_app_notification_banner.dart';
 
 /// Central Real-Time Synchronization Engine for Dream Community App.
@@ -101,22 +103,34 @@ class PendingApprovalSyncService {
             final type = (notif['type'] ?? 'info').toString();
             final link = notif['link']?.toString();
 
-            debugPrint('[PendingSync] Triggering In-App Banner & Local Notification for #$notifId: $title');
+            final isBookClubChatNotif = type == 'book_club_chat' ||
+                type == 'chat' ||
+                (link != null && link.toLowerCase().startsWith('/chat'));
 
-            InAppNotificationBannerService.instance.show(
-              id: notifId,
-              title: title,
-              message: message,
-              type: type,
-              link: link,
-            );
+            // Suppress chat notification popups if user is already viewing Book Club Chat;
+            // instead silently refresh chat & highlight the new message with cyan border!
+            if (isBookClubChatNotif && ChatScreen.isCurrentlyOpen) {
+              debugPrint('[PendingSync] User already in Book Club Chat — suppressing banner & refreshing live.');
+              ChatScreen.liveRefreshSignal.value++;
+              NotificationService().markLinkAsRead('/chat');
+            } else {
+              debugPrint('[PendingSync] Triggering In-App Banner & Local Notification for #$notifId: $title');
 
-            LocalNotificationService.instance.showNotification(
-              id: notifId,
-              title: title,
-              body: message,
-              payload: link,
-            );
+              InAppNotificationBannerService.instance.show(
+                id: notifId,
+                title: title,
+                message: message,
+                type: type,
+                link: link,
+              );
+
+              LocalNotificationService.instance.showNotification(
+                id: notifId,
+                title: title,
+                body: message,
+                payload: link,
+              );
+            }
           }
         }
 

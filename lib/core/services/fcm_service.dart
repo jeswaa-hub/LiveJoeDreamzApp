@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:dream_community_app/core/route/app_routes.dart';
+import 'package:dream_community_app/core/route/notification_router.dart';
 import 'package:dream_community_app/core/services/local_notification_service.dart';
+import 'package:dream_community_app/features/chat/screens/chat_screen.dart';
 import 'package:dream_community_app/features/profile/services/notification_service.dart';
 
 /// Top-level background isolate handler for Firebase Cloud Messaging.
@@ -120,6 +122,18 @@ class FcmService {
     final body = message.notification?.body ?? message.data['body'];
     final link = message.data['link'] ?? message.data['payload'];
 
+    final linkStr = link?.toString() ?? '';
+    final typeStr = (message.data['type'] ?? '').toString().toLowerCase();
+    final isBookClubChatNotif = typeStr == 'book_club_chat' ||
+        typeStr == 'chat' ||
+        linkStr.toLowerCase().startsWith('/chat');
+
+    if (isBookClubChatNotif && ChatScreen.isCurrentlyOpen) {
+      ChatScreen.liveRefreshSignal.value++;
+      _notificationService.markLinkAsRead('/chat');
+      return;
+    }
+
     if (title != null && body != null) {
       LocalNotificationService.instance.showNotification(
         id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -140,7 +154,7 @@ class FcmService {
 
     final navContext = AppRoutes.navigatorKey.currentContext;
     if (navContext != null) {
-      Navigator.of(navContext).pushNamed(targetRoute);
+      NotificationRouter.navigate(navContext, targetRoute);
       LocalNotificationService.pendingRoute = null;
     } else {
       LocalNotificationService.pendingRoute = targetRoute;

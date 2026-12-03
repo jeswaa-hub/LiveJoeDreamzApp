@@ -412,7 +412,9 @@ class PodcastScreenState extends State<PodcastScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Ep ${episode.episodeNumber ?? "?"} • D.R.E.A.M. Podcast',
+                    episode.episodeNumber != null
+                        ? 'Ep ${episode.episodeNumber} • D.R.E.A.M. Podcast'
+                        : 'D.R.E.A.M. Podcast',
                     style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

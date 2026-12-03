@@ -111,4 +111,63 @@ class ChatService {
       return BookClubPromptModel.defaultPrompts;
     }
   }
+
+  /// Report an objectionable chat message for moderation (Apple Guideline 1.2).
+  Future<String?> reportMessage({
+    required String messageId,
+    required String reason,
+    String? description,
+  }) async {
+    try {
+      await _dio.post(
+        ApiEndpoints.chatReportMessage(messageId),
+        data: {
+          'reason': reason,
+          if (description != null && description.trim().isNotEmpty) 'description': description.trim(),
+        },
+      );
+      return null;
+    } on DioException catch (e) {
+      return e.response?.data?['message'] ?? 'Could not submit report. Please try again.';
+    } catch (_) {
+      return 'Could not submit report. Please try again.';
+    }
+  }
+
+  /// Block a user so their messages are immediately hidden (Apple Guideline 1.2).
+  Future<String?> blockUser(dynamic userId) async {
+    try {
+      await _dio.post(ApiEndpoints.chatBlockUser(userId));
+      return null;
+    } on DioException catch (e) {
+      return e.response?.data?['message'] ?? 'Could not block user.';
+    } catch (_) {
+      return 'Could not block user.';
+    }
+  }
+
+  /// Unblock a previously blocked user.
+  Future<bool> unblockUser(dynamic userId) async {
+    try {
+      await _dio.delete(ApiEndpoints.chatBlockUser(userId));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Fetch list of users blocked by the authenticated user.
+  Future<List<Map<String, dynamic>>> getBlockedUsers() async {
+    try {
+      final response = await _dio.get(ApiEndpoints.chatBlockedUsers);
+      final raw = response.data;
+      final list = raw is Map ? (raw['blocked_users'] ?? []) : [];
+      if (list is List) {
+        return list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
 }

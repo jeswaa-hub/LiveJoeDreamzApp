@@ -276,37 +276,33 @@ class ProfileScreenState extends State<ProfileScreen>
             ),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Text('Executive Profile', style: AppColors.soraBold(20)),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: roleColor.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: roleColor.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        isSuper ? 'SUPER ADMIN' : 'ADMIN',
-                        style: AppColors.geistBold(9).copyWith(color: roleColor, letterSpacing: 0.8),
-                      ),
-                    ),
-                  ],
+                Flexible(
+                  child: Text(
+                    'Profile',
+                    style: AppColors.soraBold(20),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  isSuper ? 'Master Console & System Administration' : 'Operations Management & Staff Oversight',
-                  style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: roleColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: roleColor.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    isSuper ? 'SUPER ADMIN' : 'ADMIN',
+                    style: AppColors.geistBold(9).copyWith(color: roleColor, letterSpacing: 0.8),
+                  ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           GestureDetector(
             onTap: _navigateToSettings,
             child: Container(
@@ -475,7 +471,7 @@ class ProfileScreenState extends State<ProfileScreen>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    isSuper ? 'FULL PLATFORM MASTER ACCESS' : 'OPERATIONS & STAFF CLEARANCE',
+                    isSuper ? 'FULL ACCESS' : 'TEAM ACCESS',
                     style: AppColors.geistBold(10).copyWith(
                       color: roleColor,
                       letterSpacing: 0.8,
@@ -509,13 +505,35 @@ class ProfileScreenState extends State<ProfileScreen>
         ),
         child: Row(
           children: [
-            _metricColumn('ROLE', isSuper ? 'Super Admin' : 'Admin', isCyan: true),
+            _adminInfoColumn('ROLE', isSuper ? 'Super Admin' : 'Admin', valueColor: AppColors.cyan),
             _verticalDivider(),
-            _metricColumn('CLEARANCE', isSuper ? 'Level 1' : 'Operations'),
+            _adminInfoColumn('ACCESS', isSuper ? 'Full Access' : 'Team Access'),
             _verticalDivider(),
-            _metricColumn('OVERSIGHT', isSuper ? 'Full System' : 'Staff & Media'),
+            _adminInfoColumn('STATUS', 'Active', valueColor: const Color(0xFF22C55E)),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _adminInfoColumn(String label, String value, {Color valueColor = Colors.white}) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: AppColors.geistBold(10).copyWith(color: AppColors.textMuted, letterSpacing: 1.0),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: AppColors.soraBold(13).copyWith(color: valueColor),
+              maxLines: 1,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -527,7 +545,7 @@ class ProfileScreenState extends State<ProfileScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'ADMINISTRATIVE CONTROLS',
+            'MANAGE ACCOUNT',
             style: AppColors.geistBold(11).copyWith(
               color: AppColors.textMuted,
               letterSpacing: 1.5,
@@ -546,8 +564,7 @@ class ProfileScreenState extends State<ProfileScreen>
                   _adminActionTile(
                     icon: Icons.admin_panel_settings_rounded,
                     iconColor: const Color(0xFFF59E0B),
-                    title: 'User Roles & Staff Authorizations',
-                    subtitle: 'Promote, demote, or assign admin permissions',
+                    title: 'Manage Staff & Roles',
                     onTap: () {
                       AdminUserRolesSheet.show(context, onRoleUpdated: _loadUser);
                     },
@@ -557,8 +574,7 @@ class ProfileScreenState extends State<ProfileScreen>
                 _adminActionTile(
                   icon: Icons.edit_note_rounded,
                   iconColor: AppColors.cyan,
-                  title: 'Edit Executive Details',
-                  subtitle: 'Update phone number, location, and bio',
+                  title: 'Edit Profile',
                   onTap: () async {
                     if (_user != null) {
                       final updated = await Navigator.push(
@@ -573,8 +589,7 @@ class ProfileScreenState extends State<ProfileScreen>
                 _adminActionTile(
                   icon: Icons.lock_reset_rounded,
                   iconColor: AppColors.cyan,
-                  title: 'Security Password',
-                  subtitle: 'Update account password and credentials',
+                  title: 'Change Password',
                   onTap: _showChangePasswordModal,
                 ),
               ],
@@ -589,7 +604,6 @@ class ProfileScreenState extends State<ProfileScreen>
     required IconData icon,
     required Color iconColor,
     required String title,
-    required String subtitle,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -610,13 +624,11 @@ class ProfileScreenState extends State<ProfileScreen>
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppColors.soraBold(13).copyWith(color: Colors.white)),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: AppColors.geistRegular(11).copyWith(color: AppColors.textMuted)),
-                ],
+              child: Text(
+                title,
+                style: AppColors.soraBold(13).copyWith(color: Colors.white),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
             const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white30, size: 14),
@@ -1043,7 +1055,7 @@ class ProfileScreenState extends State<ProfileScreen>
         children: [
           // Section header — no "Edit" link, view-only
           Text(
-            'ACCOUNT CREDENTIALS',
+            'ACCOUNT INFO',
             style: AppColors.geistBold(11).copyWith(
               color: AppColors.textMuted,
               letterSpacing: 1.5,

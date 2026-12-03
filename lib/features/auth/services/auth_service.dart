@@ -221,6 +221,23 @@ class AuthService {
     }
   }
 
+  /// Permanently delete the logged-in user's account (Apple Guideline 5.1.1(v)).
+  Future<String?> deleteAccount({required String password}) async {
+    try {
+      await _dio.post(ApiEndpoints.deleteAccount, data: {
+        'password': password,
+      });
+      await FcmService.instance.revokeToken();
+      DioClient.clearToken();
+      await clearAuth();
+      return null;
+    } on DioException catch (e) {
+      return e.response?.data?['message'] ?? 'Failed to delete account. Please check your password.';
+    } catch (e) {
+      return 'Could not delete account right now. Please try again.';
+    }
+  }
+
   /// Upload avatar image to server (works on web + mobile)
   Future<UserModel?> uploadAvatarBytes(List<int> bytes, String fileName) async {
     try {

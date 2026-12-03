@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:dream_community_app/core/route/app_routes.dart';
+import 'package:dream_community_app/core/route/notification_router.dart';
 
 /// Central OS-level local notification engine for Dream Community App.
 /// Handles Android Heads-Up Notifications & iOS Darwin alerts with sound and vibration.
@@ -139,7 +140,7 @@ class LocalNotificationService {
 
     final navContext = AppRoutes.navigatorKey.currentContext;
     if (navContext != null) {
-      Navigator.of(navContext).pushNamed(targetRoute);
+      NotificationRouter.navigate(navContext, targetRoute);
       pendingRoute = null;
     } else {
       pendingRoute = targetRoute;
@@ -154,7 +155,7 @@ class LocalNotificationService {
     final navContext = AppRoutes.navigatorKey.currentContext;
     if (navContext != null) {
       debugPrint('[LocalNotificationService] Consuming pending route: $route');
-      Navigator.of(navContext).pushNamed(route);
+      NotificationRouter.navigate(navContext, route);
     }
   }
 }

@@ -45,6 +45,9 @@ class TimeTrackerWorkspaceViewState extends State<TimeTrackerWorkspaceView> {
   bool _isLoadingMonthly = false;
   String? _monthlySelectedDate;
 
+  int _staffQuotaPage = 1;
+  static const int _staffQuotaPerPage = 10;
+
   @override
   void initState() {
     super.initState();
@@ -1072,80 +1075,146 @@ class TimeTrackerWorkspaceViewState extends State<TimeTrackerWorkspaceView> {
           ),
         ],
 
-        // Super Admin Staff Weekly Quotas List
-        if (status.isSuperAdmin && status.staffSettings.isNotEmpty) ...[
-          Text(
-            'STAFF WEEKLY QUOTAS (TAP TO CONFIGURE)',
-            style: AppColors.soraBold(11).copyWith(color: const Color(0xFFF59E0B), letterSpacing: 1.0),
-          ),
-          const SizedBox(height: 8),
-          ...status.staffSettings.map((staff) {
-            final workedH = (staff.workedMinutes / 60).toStringAsFixed(1);
-            final roleColor = staff.isSuperAdmin ? const Color(0xFFF59E0B) : AppColors.cyan;
-            return GestureDetector(
-              onTap: () => StaffQuotaModal.show(
-                context,
-                staff: staff,
-                allProjects: status.allProjects,
-                onSaved: () => _loadStatus(notifyParent: true),
-              ),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0A1929),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: roleColor.withValues(alpha: 0.2)),
+        // Super Admin Staff Weekly Quotas List (Paginated: 10 per page)
+        if (status.isSuperAdmin && status.staffSettings.isNotEmpty) ...() {
+          final totalStaff = status.staffSettings.length;
+          final totalPages = (totalStaff / _staffQuotaPerPage).ceil().clamp(1, 999);
+          final safePage = _staffQuotaPage.clamp(1, totalPages);
+          final startIdx = (safePage - 1) * _staffQuotaPerPage;
+          final endIdx = (startIdx + _staffQuotaPerPage).clamp(0, totalStaff);
+          final pageItems = status.staffSettings.sublist(startIdx, endIdx);
+
+          return [
+            Text(
+              'STAFF WEEKLY QUOTAS (TAP TO CONFIGURE)',
+              style: AppColors.soraBold(11).copyWith(color: const Color(0xFFF59E0B), letterSpacing: 1.0),
+            ),
+            const SizedBox(height: 8),
+            ...pageItems.map((staff) {
+              final workedH = (staff.workedMinutes / 60).toStringAsFixed(1);
+              final roleColor = staff.isSuperAdmin ? const Color(0xFFF59E0B) : AppColors.cyan;
+              return GestureDetector(
+                onTap: () => StaffQuotaModal.show(
+                  context,
+                  staff: staff,
+                  allProjects: status.allProjects,
+                  onSaved: () => _loadStatus(notifyParent: true),
                 ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundColor: roleColor.withValues(alpha: 0.14),
-                      child: Text(
-                        staff.name.isNotEmpty ? staff.name[0].toUpperCase() : 'A',
-                        style: AppColors.soraBold(13).copyWith(color: roleColor),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0A1929),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: roleColor.withValues(alpha: 0.2)),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 17,
+                        backgroundColor: roleColor.withValues(alpha: 0.14),
+                        child: Text(
+                          staff.name.isNotEmpty ? staff.name[0].toUpperCase() : 'A',
+                          style: AppColors.soraBold(13).copyWith(color: roleColor),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  staff.name,
-                                  style: AppColors.soraBold(12).copyWith(color: Colors.white),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    staff.name,
+                                    style: AppColors.soraBold(12).copyWith(color: Colors.white),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                              ),
-                              if (staff.isClockedIn) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
-                                ),
+                                if (staff.isClockedIn) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
+                                  ),
+                                ],
                               ],
-                            ],
-                          ),
-                          Text(
-                            '${workedH}h / ${staff.weeklyHoursLimit}h week • ${staff.allowOvertime ? "OT Allowed" : "Strict Cap"}',
-                            style: AppColors.geistRegular(10).copyWith(color: Colors.white54),
-                          ),
-                        ],
+                            ),
+                            Text(
+                              '${workedH}h / ${staff.weeklyHoursLimit}h week • ${staff.allowOvertime ? "OT Allowed" : "Strict Cap"}',
+                              style: AppColors.geistRegular(10).copyWith(color: Colors.white54),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.tune_rounded, color: Colors.white38, size: 18),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            if (totalPages > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    GestureDetector(
+                      onTap: safePage > 1 ? () => setState(() => _staffQuotaPage = safePage - 1) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.chevron_left_rounded,
+                              size: 16,
+                              color: safePage > 1 ? AppColors.cyan : Colors.white24,
+                            ),
+                            Text(
+                              'Prev',
+                              style: AppColors.geistBold(11).copyWith(
+                                color: safePage > 1 ? AppColors.cyan : Colors.white24,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const Icon(Icons.tune_rounded, color: Colors.white38, size: 18),
+                    Text(
+                      'Page $safePage / $totalPages • $totalStaff staff',
+                      style: AppColors.geistMedium(11).copyWith(color: Colors.white54),
+                    ),
+                    GestureDetector(
+                      onTap: safePage < totalPages ? () => setState(() => _staffQuotaPage = safePage + 1) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Next',
+                              style: AppColors.geistBold(11).copyWith(
+                                color: safePage < totalPages ? AppColors.cyan : Colors.white24,
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: safePage < totalPages ? AppColors.cyan : Colors.white24,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            );
-          }),
-        ],
+          ];
+        }(),
       ],
     );
   }

@@ -3,6 +3,9 @@ import 'package:flutter/foundation.dart';
 class ApiConfig {
   static const String _prodBaseUrl = 'https://api.joedreamz.com/api';
 
+  // Temporary switch to test directly against live production API in debug mode
+  static const bool _useProductionInDebug = false;
+
   // Overridable via: flutter run --dart-define=API_BASE_URL=http://192.168.100.3:8001/api
   static const String _overrideBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
@@ -12,6 +15,7 @@ class ApiConfig {
   static String get baseUrl {
     if (kReleaseMode) return _prodBaseUrl;
     if (_overrideBaseUrl.isNotEmpty) return _overrideBaseUrl;
+    if (_useProductionInDebug) return _prodBaseUrl;
 
     // Web and Desktop can access localhost directly
     if (kIsWeb) return 'http://localhost:8001/api';
@@ -39,7 +43,7 @@ class ApiConfig {
     var trimmed = path.trim();
 
     // In local dev mode, replace localhost/127.0.0.1 with device-accessible IP
-    if (!kReleaseMode) {
+    if (!kReleaseMode && !_useProductionInDebug) {
       trimmed = trimmed
           .replaceAll('http://localhost:8000', 'http://$_localDeviceIp:8001')
           .replaceAll('http://localhost:8001', 'http://$_localDeviceIp:8001')
@@ -66,7 +70,7 @@ class ApiConfig {
     // Relative path handling
     var cleanPath = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;
 
-    if (!kReleaseMode) {
+    if (!kReleaseMode && !_useProductionInDebug) {
       final isVideo = cleanPath.toLowerCase().endsWith('.mp4') ||
           cleanPath.toLowerCase().endsWith('.mov') ||
           cleanPath.toLowerCase().endsWith('.webm');

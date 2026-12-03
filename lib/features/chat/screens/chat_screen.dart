@@ -28,6 +28,15 @@ class ChatScreen extends StatefulWidget {
   /// Global notifier tracking the single active message triggered by a notification tap
   static final ValueNotifier<String?> globalHighlightedMessageId = ValueNotifier<String?>(null);
 
+  /// Tracks whether the user is currently viewing Book Club Chat (suppresses duplicate popups & reloads)
+  static bool isCurrentlyOpen = false;
+
+  /// Signal incremented when a live chat event arrives while ChatScreen is already open
+  static final ValueNotifier<int> liveRefreshSignal = ValueNotifier<int>(0);
+
+  /// In-memory message cache keyed by book/pillar for instant zero-spinner pop-out
+  static final Map<String, List<ChatMessageModel>> _messageCache = {};
+
   const ChatScreen({
     super.key,
     this.initialBookId,
@@ -146,20 +155,45 @@ class ChatScreenState extends State<ChatScreen> {
         : _members.where((m) => m.isOnline).length;
   }
 
+  String get _cacheKey => '${_selectedBookId ?? "none"}_${_selectedPillar.toUpperCase()}';
+
   @override
   void initState() {
     super.initState();
+    ChatScreen.isCurrentlyOpen = true;
     _selectedBookId = widget.initialBookId;
     _selectedPillar = widget.initialPillar ?? _defaultPillar;
     _highlightedMessageId = widget.initialMessageId;
     ChatScreen.globalHighlightedMessageId.value = widget.initialMessageId;
     ChatScreen.globalHighlightedMessageId.addListener(_onGlobalHighlightChanged);
+    ChatScreen.liveRefreshSignal.addListener(_onLiveRefreshSignal);
+
+    // Instant pop-out from memory cache if available (zero spinner delay)
+    final cached = ChatScreen._messageCache[_cacheKey];
+    if (cached != null && cached.isNotEmpty) {
+      _messages = List<ChatMessageModel>.from(cached);
+      _isLoading = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_highlightedMessageId != null) {
+          _scrollToHighlightedMessage();
+        } else {
+          _scrollToBottom(immediate: true);
+        }
+      });
+    }
 
     PendingApprovalSyncService.instance.onAccessUnlocked.addListener(_onLiveUnlocked);
+    _scrollController.addListener(_checkScrollPosition);
     _loadUser();
     _loadBooks();
     _loadPrompts();
     _loadData().then((_) => _startPolling());
+  }
+
+  void _onLiveRefreshSignal() {
+    if (!mounted) return;
+    _pollMessages();
   }
 
   void _markChatNotificationAsRead() {
@@ -275,7 +309,9 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   void _startPolling() {
-    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollMessages());
+    _pollTimer?.cancel();
+    _presenceTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollMessages());
     _presenceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _sendPresence();
       _refreshMembers();
@@ -298,13 +334,40 @@ class ChatScreenState extends State<ChatScreen> {
     if (!mounted || _isPollingMessages) return;
     _isPollingMessages = true;
     try {
+      final previousIds = _messages.map((m) => m.id).toSet();
       final data = await ChatService().getMessages(
         bookId: _selectedBookId,
         pillar: _selectedPillar == 'ALL' ? null : _selectedPillar,
       );
       if (!mounted) return;
-      setState(() => _messages = data);
-      if (_isAtBottom) _scrollToBottom();
+      ChatScreen._messageCache[_cacheKey] = data;
+
+      // Detect newly arrived messages from other users to highlight instantly with cyan border
+      ChatMessageModel? newestIncoming;
+      if (previousIds.isNotEmpty) {
+        for (final msg in data.reversed) {
+          if (!previousIds.contains(msg.id) && msg.userId.toString() != _currentUserId.toString()) {
+            newestIncoming = msg;
+            break;
+          }
+        }
+      }
+
+      setState(() {
+        _messages = data;
+        if (newestIncoming != null) {
+          _highlightedMessageId = newestIncoming.id;
+        }
+      });
+
+      if (newestIncoming != null) {
+        _markChatNotificationAsRead();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollToHighlightedMessage();
+        });
+      } else if (_isAtBottom) {
+        _scrollToBottom();
+      }
     } catch (_) {
     } finally {
       _isPollingMessages = false;
@@ -393,28 +456,31 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _loadData() async {
+    // Load messages first so they pop out immediately without waiting for members/presence
     final data = await ChatService().getMessages(
       bookId: _selectedBookId,
       pillar: _selectedPillar == 'ALL' ? null : _selectedPillar,
     );
-    final membersData = await ChatService().getMembers();
-    await ChatService().sendPresence();
+    ChatScreen._messageCache[_cacheKey] = data;
+
     if (mounted) {
       setState(() {
         _messages = data;
-        _members = membersData;
         _isLoading = false;
       });
       if (_highlightedMessageId != null) {
         _markChatNotificationAsRead();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _scrollToHighlightedMessage();
+          if (mounted) _scrollToHighlightedMessage();
         });
       } else {
         _scrollToBottom(immediate: true);
       }
-      _scrollController.addListener(_checkScrollPosition);
     }
+
+    // Load members & send presence asynchronously in the background
+    _refreshMembers();
+    _sendPresence();
   }
 
   void _checkScrollPosition() {
@@ -600,10 +666,250 @@ class ChatScreenState extends State<ChatScreen> {
                   ),
               ],
             ),
+            if (!isMe) ...[
+              const SizedBox(height: 6),
+              const Divider(color: Colors.white10, height: 1),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showReportMessageDialog(msg);
+                    },
+                    icon: const Icon(Icons.flag_outlined, color: Color(0xFFF59E0B), size: 16),
+                    label: Text(
+                      'Report Message',
+                      style: GoogleFonts.sora(color: const Color(0xFFF59E0B), fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _confirmBlockUser(msg);
+                    },
+                    icon: const Icon(Icons.block_rounded, color: AppColors.error, size: 16),
+                    label: Text(
+                      'Block User',
+                      style: GoogleFonts.sora(color: AppColors.error, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _showReportMessageDialog(ChatMessageModel msg) async {
+    const reasons = [
+      'Spam or Scam',
+      'Harassment or Bullying',
+      'Inappropriate Content',
+      'Hate Speech',
+      'Other',
+    ];
+    String selectedReason = reasons.first;
+    final detailsController = TextEditingController();
+    bool isSubmitting = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: !isSubmitting,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF0A1929),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
+              ),
+              title: Row(
+                children: [
+                  const Icon(Icons.flag_rounded, color: Color(0xFFF59E0B), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Report Message',
+                      style: GoogleFonts.sora(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Why are you reporting this message from ${msg.userName ?? "this member"}?',
+                      style: AppColors.geistRegular(12).copyWith(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 12),
+                    ...reasons.map((r) {
+                      final isSelected = selectedReason == r;
+                      return GestureDetector(
+                        onTap: isSubmitting ? null : () => setDialogState(() => selectedReason = r),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFFF59E0B).withValues(alpha: 0.14)
+                                : const Color(0xFF051424),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isSelected
+                                  ? const Color(0xFFF59E0B)
+                                  : Colors.white.withValues(alpha: 0.08),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+                                color: isSelected ? const Color(0xFFF59E0B) : Colors.white38,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  r,
+                                  style: AppColors.geistMedium(12).copyWith(color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: detailsController,
+                      maxLines: 2,
+                      enabled: !isSubmitting,
+                      style: AppColors.geistRegular(12).copyWith(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: 'Additional details (optional)...',
+                        hintStyle: AppColors.geistRegular(11).copyWith(color: Colors.white38),
+                        filled: true,
+                        fillColor: const Color(0xFF051424),
+                        contentPadding: const EdgeInsets.all(10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                  child: Text('Cancel', style: AppColors.geistMedium(12).copyWith(color: Colors.white60)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF59E0B),
+                    foregroundColor: const Color(0xFF051424),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          setDialogState(() => isSubmitting = true);
+                          final err = await ChatService().reportMessage(
+                            messageId: msg.id,
+                            reason: selectedReason,
+                            description: detailsController.text,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            if (err == null) {
+                              DreamToast.info(context, 'Message reported. Thank you for keeping our community safe.');
+                            } else {
+                              DreamToast.error(context, err);
+                            }
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF051424)),
+                        )
+                      : Text('Submit Report', style: AppColors.geistBold(12).copyWith(color: const Color(0xFF051424))),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    detailsController.dispose();
+  }
+
+  Future<void> _confirmBlockUser(ChatMessageModel msg) async {
+    final targetName = msg.userName ?? 'this user';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0A1929),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: AppColors.error.withValues(alpha: 0.35)),
+        ),
+        title: Row(
+          children: [
+            const Icon(Icons.block_rounded, color: AppColors.error, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Block $targetName?',
+                style: GoogleFonts.sora(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'You will immediately stop seeing messages from $targetName. You can unblock them anytime in Settings > Blocked Users.',
+          style: AppColors.geistRegular(12).copyWith(color: Colors.white70, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: AppColors.geistMedium(12).copyWith(color: Colors.white60)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Block User', style: AppColors.geistBold(12).copyWith(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final err = await ChatService().blockUser(msg.userId);
+    if (!mounted) return;
+    if (err == null) {
+      setState(() {
+        _messages.removeWhere((m) => m.userId == msg.userId);
+      });
+      DreamToast.info(context, '$targetName has been blocked.');
+    } else {
+      DreamToast.error(context, err);
+    }
   }
 
   void _showTagPicker() {
@@ -720,8 +1026,10 @@ class ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    ChatScreen.isCurrentlyOpen = false;
     _highlightDismissTimer?.cancel();
     ChatScreen.globalHighlightedMessageId.removeListener(_onGlobalHighlightChanged);
+    ChatScreen.liveRefreshSignal.removeListener(_onLiveRefreshSignal);
     final currentId = _highlightedMessageId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (ChatScreen.globalHighlightedMessageId.value == currentId) {
@@ -836,7 +1144,7 @@ class ChatScreenState extends State<ChatScreen> {
                                       }
                                     }
 
-                                    bool showNameAndAvatar = true;
+                                    bool showHeader = true;
                                     if (index > 0) {
                                       final prev = _messages[index - 1];
                                       if (prev.userId == msg.userId && !showDateDivider) {
@@ -844,7 +1152,25 @@ class ChatScreenState extends State<ChatScreen> {
                                         final currTime = msg.createdAt;
                                         if (prevTime != null && currTime != null) {
                                           if (currTime.difference(prevTime).inMinutes < 4) {
-                                            showNameAndAvatar = false;
+                                            showHeader = false;
+                                          }
+                                        }
+                                      }
+                                    }
+
+                                    // Show profile avatar on the LAST / NEWEST message of a consecutive cluster (Messenger style)
+                                    bool showAvatar = true;
+                                    if (index < _messages.length - 1) {
+                                      final next = _messages[index + 1];
+                                      if (next.userId == msg.userId) {
+                                        final currTime = msg.createdAt;
+                                        final nextTime = next.createdAt;
+                                        if (currTime != null && nextTime != null) {
+                                          final sameDay = currTime.year == nextTime.year &&
+                                              currTime.month == nextTime.month &&
+                                              currTime.day == nextTime.day;
+                                          if (sameDay && nextTime.difference(currTime).inMinutes < 4) {
+                                            showAvatar = false;
                                           }
                                         }
                                       }
@@ -856,7 +1182,7 @@ class ChatScreenState extends State<ChatScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.stretch,
                                         children: [
                                           if (showDateDivider) _buildDateDivider(msg.createdAt),
-                                          _buildMessageBubble(msg, showNameAndAvatar),
+                                          _buildMessageBubble(msg, showHeader: showHeader, showAvatar: showAvatar),
                                         ],
                                       ),
                                     );
@@ -1141,7 +1467,7 @@ class ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _buildMessageBubble(ChatMessageModel msg, bool showNameAndAvatar) {
+  Widget _buildMessageBubble(ChatMessageModel msg, {required bool showHeader, required bool showAvatar}) {
     // Robust detection of whether the message belongs to current user
     final isMe = msg.userId.isNotEmpty && (
       msg.userId == _currentUserId.toString() ||
@@ -1192,13 +1518,13 @@ class ChatScreenState extends State<ChatScreen> {
           child: const Icon(Icons.reply_rounded, color: AppColors.cyan, size: 22),
         ),
         child: Padding(
-          padding: EdgeInsets.only(bottom: showNameAndAvatar ? 10 : 3),
+          padding: EdgeInsets.only(bottom: showAvatar ? 10 : 3),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
             children: [
-              // Avatar for incoming messages only
-              if (!isMe && showNameAndAvatar)
+              // Avatar on the newest/bottom message of the cluster for incoming messages
+              if (!isMe && showAvatar)
                 Container(
                   width: 30,
                   height: 30,
@@ -1223,7 +1549,7 @@ class ChatScreenState extends State<ChatScreen> {
                   crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                   children: [
                     // Sender Name (Only on first of cluster for incoming)
-                    if (!isMe && showNameAndAvatar)
+                    if (!isMe && showHeader)
                       Padding(
                         padding: const EdgeInsets.only(left: 4, bottom: 4),
                         child: Row(
@@ -1277,7 +1603,7 @@ class ChatScreenState extends State<ChatScreen> {
                               ]
                             : null,
                       ),
-                      child: _buildBubbleContent(context, msg, isMe, showNameAndAvatar, reactions),
+                      child: _buildBubbleContent(context, msg, isMe, showAvatar, reactions),
                     ),
                   ],
                 ),

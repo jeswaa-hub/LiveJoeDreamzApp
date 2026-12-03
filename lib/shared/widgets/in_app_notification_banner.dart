@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/route/app_routes.dart';
+import 'package:dream_community_app/core/route/notification_router.dart';
 
 /// Central In-App Heads-Up Notification Service for Dream Community App.
 /// Uses Flutter's global Overlay to guarantee the banner appears smoothly on TOP
@@ -157,7 +158,7 @@ class _InAppBannerWidgetState extends State<_InAppBannerWidget>
     final navContext = AppRoutes.navigatorKey.currentContext;
     if (navContext != null) {
       if (widget.link != null && widget.link!.trim().isNotEmpty) {
-        Navigator.of(navContext).pushNamed(widget.link!.trim());
+        NotificationRouter.navigate(navContext, widget.link!.trim());
       } else {
         Navigator.of(navContext).pushNamed('/notifications');
       }

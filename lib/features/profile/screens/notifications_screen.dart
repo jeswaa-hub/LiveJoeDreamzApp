@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/notification_model.dart';
 import 'package:dream_community_app/features/profile/services/notification_service.dart';
+import 'package:dream_community_app/core/route/notification_router.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 import 'package:dream_community_app/shared/widgets/in_app_notification_banner.dart';
 import 'package:dream_community_app/core/services/local_notification_service.dart';
@@ -266,8 +267,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           _service.markAsRead(notification.id);
         }
         if (notification.link != null && notification.link!.trim().isNotEmpty) {
-          Navigator.pushNamed(context, notification.link!.trim()).then((_) {
-            if (mounted) _loadNotifications();
+          NotificationRouter.navigate(context, notification.link!.trim()).then((navigated) {
+            if (navigated && mounted) _loadNotifications();
           });
         }
       },

@@ -10,6 +10,7 @@ class ApiEndpoints {
   static const String changePassword = '/mobile/auth/password';
   static const String uploadAvatar = '/mobile/auth/avatar';
   static const String deleteAvatar = '/mobile/auth/avatar';
+  static const String deleteAccount = '/mobile/auth/delete-account';
 
   // Content
   static const String activities = '/mobile/activities';
@@ -29,6 +30,9 @@ class ApiEndpoints {
   static const String chatMembers = '/chat/members';
   static const String chatPresence = '/chat/presence';
   static const String chatPrompts = '/chat/prompts';
+  static String chatReportMessage(dynamic messageId) => '/chat/messages/$messageId/report';
+  static String chatBlockUser(dynamic userId) => '/chat/users/$userId/block';
+  static const String chatBlockedUsers = '/chat/blocked-users';
 
   // Newsletter
   static const String newsletterSubscribe = '/newsletter/subscribe';

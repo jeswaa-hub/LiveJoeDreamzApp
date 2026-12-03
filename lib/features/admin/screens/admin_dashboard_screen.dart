@@ -7,6 +7,7 @@ import 'package:dream_community_app/core/models/admin_dashboard_model.dart';
 import 'package:dream_community_app/core/models/time_tracking_model.dart';
 import 'package:dream_community_app/features/admin/services/admin_service.dart';
 import 'package:dream_community_app/features/admin/widgets/admin_dashboard_charts.dart';
+import 'package:dream_community_app/features/admin/widgets/admin_dashboard_skeleton.dart';
 import 'package:dream_community_app/features/admin/widgets/admin_user_roles_sheet.dart';
 import 'package:dream_community_app/features/admin/widgets/time_tracker_workspace_view.dart';
 import 'package:dream_community_app/features/journal/screens/journal_screen.dart';
@@ -408,10 +409,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
 
             if (_isLoading)
-              const SliverFillRemaining(
-                child: Center(
-                  child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5),
-                ),
+              const SliverToBoxAdapter(
+                child: AdminDashboardSkeleton(),
               )
             else if (_errorMessage != null)
               SliverFillRemaining(
