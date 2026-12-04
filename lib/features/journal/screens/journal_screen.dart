@@ -47,6 +47,10 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
   String _activeFilterTab = 'all';
   String _selectedPillar = 'ALL';
   String _userName = 'Joshua';
+  bool _isSearchVisible = false;
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
 
   void showCover() {
     if (_hasAccess && mounted) {
@@ -59,8 +63,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     await _checkAccessAndLoad();
   }
 
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  late AnimationController _paywallAnimController;
 
   @override
   void initState() {
@@ -70,13 +73,9 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
         widget.onCoverAnimationChanged?.call(_showCoverAnimation);
       }
     });
-    _pulseController = AnimationController(
+    _paywallAnimController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
-
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.12).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+      duration: const Duration(milliseconds: 760),
     );
 
     _checkAccessAndLoad();
@@ -93,7 +92,9 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
   @override
   void dispose() {
     PendingApprovalSyncService.instance.onAccessUnlocked.removeListener(_onLiveAccessUnlocked);
-    _pulseController.dispose();
+    _paywallAnimController.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -124,6 +125,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
           _hasAccess = false;
           _isLoading = false;
         });
+        _paywallAnimController.forward(from: 0.0);
       }
       return;
     }
@@ -154,7 +156,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
 
     DreamToast.success(
       context,
-      newFavorite ? 'Added to favorites ⭐' : 'Removed from favorites',
+      newFavorite ? 'Added to favorites' : 'Removed from favorites',
     );
 
     final success = await JournalEntryService().toggleFavorite(entry.id);
@@ -174,24 +176,66 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     if (_activeFilterTab == 'favorites') {
       list = list.where((e) => e.isFavorite == true).toList();
     }
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      list = list.where((e) {
+        final haystack = [
+          e.displayTitle,
+          e.dream ?? '',
+          e.destination ?? '',
+          e.reason ?? '',
+          e.energy ?? '',
+          e.amigos ?? '',
+          e.mindset ?? '',
+          e.entryDate,
+        ].join(' ').toLowerCase();
+        return haystack.contains(q);
+      }).toList();
+    }
     if (_selectedPillar == 'ALL') return list;
     return list.where((e) {
       switch (_selectedPillar) {
         case 'D':
           return (e.dream != null && e.dream!.isNotEmpty) ||
-                 (e.destination != null && e.destination!.isNotEmpty);
+              (e.destination != null && e.destination!.isNotEmpty) ||
+              e.media.any((m) => m.fieldName == 'destination' || m.fieldName == 'dream');
         case 'R':
-          return e.reason != null && e.reason!.isNotEmpty;
+          return (e.reason != null && e.reason!.isNotEmpty) ||
+              e.media.any((m) => m.fieldName == 'reason');
         case 'E':
-          return e.energy != null && e.energy!.isNotEmpty;
+          return (e.energy != null && e.energy!.isNotEmpty) ||
+              e.media.any((m) => m.fieldName == 'energy');
         case 'A':
-          return e.amigos != null && e.amigos!.isNotEmpty;
+          return (e.amigos != null && e.amigos!.isNotEmpty) ||
+              e.media.any((m) => m.fieldName == 'amigos');
         case 'M':
-          return e.mindset != null && e.mindset!.isNotEmpty;
+          return (e.mindset != null && e.mindset!.isNotEmpty) ||
+              e.media.any((m) => m.fieldName == 'mindset');
         default:
           return true;
       }
     }).toList();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _isSearchVisible = !_isSearchVisible;
+      if (!_isSearchVisible) {
+        _searchController.clear();
+        _searchQuery = '';
+        _searchFocusNode.unfocus();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _searchFocusNode.requestFocus();
+        });
+      }
+    });
+  }
+
+  void _toggleFavoritesFilter() {
+    setState(() {
+      _activeFilterTab = _activeFilterTab == 'favorites' ? 'all' : 'favorites';
+    });
   }
 
   Future<bool> _checkHasJournalAccess() async {
@@ -317,44 +361,52 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     );
   }
 
-  Widget _buildPerkCard(IconData icon, String title, String subtitle, Color color) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0C1524),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.35)),
-        boxShadow: [
-          BoxShadow(color: color.withOpacity(0.08), blurRadius: 10),
-        ],
-      ),
+  Widget _paywallStagger({
+    required double start,
+    required double end,
+    required Widget child,
+    double slideY = 14.0,
+    bool scaleIn = false,
+  }) {
+    final curved = CurvedAnimation(
+      parent: _paywallAnimController,
+      curve: Interval(start, end, curve: scaleIn ? Curves.easeOutBack : Curves.easeOutCubic),
+    );
+    return AnimatedBuilder(
+      animation: curved,
+      builder: (context, inner) {
+        final t = curved.value;
+        final opacity = t.clamp(0.0, 1.0);
+        Widget transformed = Transform.translate(
+          offset: Offset(0, slideY * (1.0 - t)),
+          child: inner,
+        );
+        if (scaleIn) {
+          transformed = Transform.scale(
+            scale: 0.86 + (0.14 * t),
+            child: transformed,
+          );
+        }
+        return Opacity(opacity: opacity, child: transformed);
+      },
+      child: child,
+    );
+  }
+
+  Widget _paywallFeatureRow(IconData icon, String label) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.14),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: color.withOpacity(0.3)),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
+          Icon(icon, color: AppColors.cyan, size: 20),
           const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: AppColors.soraBold(13).copyWith(color: Colors.white),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
-                ),
-              ],
+            child: Text(
+              label,
+              style: AppColors.geistMedium(13.5).copyWith(
+                color: const Color(0xFFF4F7FA),
+                height: 1.25,
+              ),
             ),
           ),
         ],
@@ -362,9 +414,23 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     );
   }
 
+  Widget _paywallDivider() {
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 18,
+      endIndent: 18,
+      color: Colors.white.withValues(alpha: 0.05),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_hasAccess) {
+      if (_paywallAnimController.status == AnimationStatus.dismissed) {
+        _paywallAnimController.forward();
+      }
+
       return Scaffold(
         backgroundColor: AppColors.background,
         body: SafeArea(
@@ -372,141 +438,205 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
             children: [
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 36, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(22, 44, 22, 20),
                   child: Column(
                     children: [
-                      const SizedBox(height: 24),
-                      AnimatedBuilder(
-                        animation: _pulseAnimation,
-                        builder: (context, child) {
-                          return Transform.scale(
-                            scale: _pulseAnimation.value,
-                            child: Container(
-                              width: 72,
-                              height: 72,
-                              decoration: BoxDecoration(
-                                color: AppColors.cyan.withOpacity(0.12),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: AppColors.cyan.withOpacity(0.45), width: 1.5),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.cyan.withOpacity(0.3 * _pulseAnimation.value),
-                                    blurRadius: 22 * _pulseAnimation.value,
-                                    spreadRadius: 2,
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(Icons.menu_book_rounded, color: AppColors.cyan, size: 34),
+                      const SizedBox(height: 12),
+
+                      // Clean Minimalist Circular Book Badge (No Glow Halo)
+                      _paywallStagger(
+                        start: 0.0,
+                        end: 0.48,
+                        slideY: 10,
+                        scaleIn: true,
+                        child: Container(
+                          width: 68,
+                          height: 68,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0A1929),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.09),
+                              width: 1.0,
                             ),
-                          );
-                        },
+                          ),
+                          child: const Center(
+                            child: Icon(
+                              Icons.menu_book_outlined,
+                              color: AppColors.cyan,
+                              size: 30,
+                            ),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'D.R.E.A.M. JOURNAL',
-                        style: AppColors.soraBold(24).copyWith(color: Colors.white, letterSpacing: 1.2),
-                        textAlign: TextAlign.center,
+                      const SizedBox(height: 22),
+
+                      // Eyebrow + Title + Price
+                      _paywallStagger(
+                        start: 0.12,
+                        end: 0.58,
+                        child: Column(
+                          children: [
+                            Text(
+                              'LIFETIME ACCESS',
+                              style: AppColors.geistBold(10).copyWith(
+                                color: AppColors.cyan,
+                                letterSpacing: 1.8,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'D.R.E.A.M Journal',
+                              style: AppColors.soraBold(24).copyWith(
+                                color: const Color(0xFFF4F7FA),
+                                letterSpacing: -0.2,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _journalPrice == null
+                                  ? 'One-time purchase'
+                                  : '\$${_journalPrice!.toStringAsFixed(2)} · One-time purchase',
+                              style: AppColors.geistMedium(13).copyWith(
+                                color: const Color(0xFF7B91A8),
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Unlock your private space to document dreams, track growth, and reflect daily.',
-                        style: AppColors.geistMedium(12).copyWith(color: AppColors.textMuted.withOpacity(0.85), height: 1.4),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 24),
-                      _buildPerkCard(
-                        Icons.auto_awesome_rounded,
-                        'Daily Guided Reflection',
-                        'Thoughtful prompts to help you focus on your vision, goals, and mindset',
-                        AppColors.cyan,
-                      ),
-                      _buildPerkCard(
-                        Icons.perm_media_rounded,
-                        'Photo & Video Attachments',
-                        'Attach visual memories, progress photos, and video clips to each entry',
-                        AppColors.pink,
-                      ),
-                      _buildPerkCard(
-                        Icons.lock_outline_rounded,
-                        '100% Private & Personal Space',
-                        'Your entries, thoughts, and media are completely confidential to you',
-                        const Color(0xFFFFB800),
-                      ),
-                      _buildPerkCard(
-                        Icons.all_inclusive_rounded,
-                        'Unlimited Lifetime Reflections',
-                        'One-time purchase with permanent access, unlimited entries & no monthly fees',
-                        const Color(0xFF00E5FF),
+                      const SizedBox(height: 28),
+
+                      // Single Unified Matte Feature Card (4 Scannable Rows)
+                      _paywallStagger(
+                        start: 0.22,
+                        end: 0.78,
+                        slideY: 16,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0A1929),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.06),
+                              width: 1.0,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              _paywallStagger(
+                                start: 0.28,
+                                end: 0.72,
+                                slideY: 8,
+                                child: _paywallFeatureRow(Icons.edit_outlined, 'Daily Guided Reflection'),
+                              ),
+                              _paywallDivider(),
+                              _paywallStagger(
+                                start: 0.36,
+                                end: 0.80,
+                                slideY: 8,
+                                child: _paywallFeatureRow(Icons.perm_media_outlined, 'Photo & Video Attachments'),
+                              ),
+                              _paywallDivider(),
+                              _paywallStagger(
+                                start: 0.44,
+                                end: 0.88,
+                                slideY: 8,
+                                child: _paywallFeatureRow(Icons.lock_outline_rounded, '100% Private & Personal'),
+                              ),
+                              _paywallDivider(),
+                              _paywallStagger(
+                                start: 0.52,
+                                end: 0.96,
+                                slideY: 8,
+                                child: _paywallFeatureRow(Icons.all_inclusive_rounded, 'Unlimited Lifetime Entries'),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                child: Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final unlocked = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => JournalCheckoutScreen(
-                                onUnlocked: () {
-                                  if (mounted) {
-                                    setState(() => _hasAccess = true);
-                                    _loadEntries();
-                                  }
-                                  widget.onJournalUnlocked?.call();
-                                },
-                              ),
-                            ),
-                          );
 
-                          if (unlocked == true && mounted) {
-                            setState(() => _hasAccess = true);
-                            _loadEntries();
+              // Calm Bottom Action Area
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 8, 22, 22),
+                child: _paywallStagger(
+                  start: 0.46,
+                  end: 1.0,
+                  slideY: 14,
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            final unlocked = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => JournalCheckoutScreen(
+                                  onUnlocked: () {
+                                    if (mounted) {
+                                      setState(() => _hasAccess = true);
+                                      _loadEntries();
+                                    }
+                                    widget.onJournalUnlocked?.call();
+                                  },
+                                ),
+                              ),
+                            );
+
+                            if (unlocked == true && mounted) {
+                              setState(() => _hasAccess = true);
+                              _loadEntries();
+                            }
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.cyan,
+                            foregroundColor: const Color(0xFF051424),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: Text(
+                            _journalPrice == null
+                                ? 'Unlock Lifetime Access'
+                                : 'Unlock for \$${_journalPrice!.toStringAsFixed(2)}',
+                            style: AppColors.soraBold(14).copyWith(
+                              color: const Color(0xFF051424),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (widget.onNavigateHome != null) {
+                            widget.onNavigateHome!();
+                          } else if (widget.onNavigateCommunity != null) {
+                            widget.onNavigateCommunity!();
+                          } else {
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(builder: (_) => const CommunityHubScreen(initialIndex: 0)),
+                            );
                           }
                         },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.cyan,
-                          foregroundColor: Colors.black,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          elevation: 4,
-                        ),
-                        child: Text(
-                          _journalPrice == null ? 'CLAIM LIFETIME ACCESS' : 'CLAIM LIFETIME ACCESS (\$${_journalPrice!.toStringAsFixed(2)})',
-                          style: AppColors.soraBold(13).copyWith(letterSpacing: 1.1),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    GestureDetector(
-                      onTap: () {
-                        if (widget.onNavigateHome != null) {
-                          widget.onNavigateHome!();
-                        } else if (widget.onNavigateCommunity != null) {
-                          widget.onNavigateCommunity!();
-                        } else {
-                          Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(builder: (_) => const CommunityHubScreen(initialIndex: 0)),
-                          );
-                        }
-                      },
-                      child: Text(
-                        'Maybe later',
-                        style: AppColors.geistMedium(13).copyWith(
-                          color: Colors.white54,
-                          decoration: TextDecoration.underline,
-                          decorationColor: Colors.white54,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
+                          child: Text(
+                            'Maybe later',
+                            style: AppColors.geistMedium(13).copyWith(
+                              color: const Color(0xFF7B91A8),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -516,6 +646,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     }
 
     final filtered = _filteredEntries;
+    final isFavoritesOnly = _activeFilterTab == 'favorites';
 
     return Stack(
       children: [
@@ -527,7 +658,8 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
               heroTag: 'journal_fab',
               onPressed: _openNewEntryModal,
               backgroundColor: AppColors.cyan,
-              elevation: 6,
+              elevation: 3,
+              highlightElevation: 5,
               shape: const CircleBorder(),
               child: const Icon(Icons.add_rounded, color: AppColors.background, size: 28),
             ),
@@ -539,10 +671,10 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
               backgroundColor: AppColors.surface,
               child: Column(
                 children: [
+                  // Minimalist Header
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                    padding: const EdgeInsets.fromLTRB(20, 20, 16, 12),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
@@ -553,57 +685,140 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
                                 child: Text(
-                                  'D.R.E.A.M. JOURNAL',
+                                  'D.R.E.A.M Journal',
                                   style: AppColors.soraBold(22).copyWith(
-                                    color: AppColors.cyan,
-                                    letterSpacing: 1.2,
-                                    shadows: [
-                                      Shadow(color: AppColors.cyan.withOpacity(0.4), blurRadius: 14),
-                                    ],
+                                    color: const Color(0xFFF4F7FA),
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${filtered.length} ${filtered.length == 1 ? 'entry' : 'entries'} logged',
-                                style: AppColors.hankenMedium(11).copyWith(color: Colors.white.withOpacity(0.4)),
+                                isFavoritesOnly
+                                    ? '${filtered.length} ${filtered.length == 1 ? 'favorite' : 'favorites'}'
+                                    : '${filtered.length} ${filtered.length == 1 ? 'entry' : 'entries'}',
+                                style: AppColors.geistMedium(12).copyWith(
+                                  color: isFavoritesOnly
+                                      ? const Color(0xFFF5C451)
+                                      : const Color(0xFF7B91A8),
+                                ),
                               ),
                             ],
+                          ),
+                        ),
+                        // Search toggle button
+                        IconButton(
+                          onPressed: _toggleSearch,
+                          tooltip: 'Search entries',
+                          splashRadius: 20,
+                          icon: Icon(
+                            _isSearchVisible ? Icons.close_rounded : Icons.search_rounded,
+                            color: _isSearchVisible ? AppColors.cyan : const Color(0xFF7B91A8),
+                            size: 22,
+                          ),
+                        ),
+                        // Favorites filter button
+                        IconButton(
+                          onPressed: _toggleFavoritesFilter,
+                          tooltip: isFavoritesOnly ? 'Show all entries' : 'Show favorites',
+                          splashRadius: 20,
+                          icon: Icon(
+                            isFavoritesOnly ? Icons.star_rounded : Icons.star_outline_rounded,
+                            color: isFavoritesOnly
+                                ? const Color(0xFFF5C451)
+                                : const Color(0xFF7B91A8),
+                            size: 22,
                           ),
                         ),
                       ],
                     ),
                   ),
+
+                  // Inline Minimal Search Bar (collapsible)
+                  if (_isSearchVisible)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Container(
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0A1929),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: TextField(
+                          controller: _searchController,
+                          focusNode: _searchFocusNode,
+                          onChanged: (v) => setState(() => _searchQuery = v),
+                          style: AppColors.geistMedium(13).copyWith(
+                            color: const Color(0xFFF4F7FA),
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Search entries...',
+                            hintStyle: AppColors.geistMedium(13).copyWith(
+                              color: const Color(0xFF52657A),
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              color: Color(0xFF52657A),
+                              size: 18,
+                            ),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      color: Color(0xFF7B91A8),
+                                      size: 16,
+                                    ),
+                                  )
+                                : null,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Clean Minimal Filter Bar (All / D / R / E / A / M)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      children: [
-                        _filterChip('ALL', 'ALL', Colors.white),
-                        const SizedBox(width: 8),
-                        _filterChip('D', 'D', const Color(0xFF00DBE9)),
-                        const SizedBox(width: 8),
-                        _filterChip('R', 'R', const Color(0xFFFFABF0)),
-                        const SizedBox(width: 8),
-                        _filterChip('E', 'E', const Color(0xFF38BDF8)),
-                        const SizedBox(width: 8),
-                        _filterChip('A', 'A', const Color(0xFFFACC15)),
-                        const SizedBox(width: 8),
-                        _filterChip('M', 'M', const Color(0xFF4ADE80)),
-                      ],
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _filterChip('ALL', 'All'),
+                          const SizedBox(width: 8),
+                          _filterChip('D', 'D'),
+                          const SizedBox(width: 8),
+                          _filterChip('R', 'R'),
+                          const SizedBox(width: 8),
+                          _filterChip('E', 'E'),
+                          const SizedBox(width: 8),
+                          _filterChip('A', 'A'),
+                          const SizedBox(width: 8),
+                          _filterChip('M', 'M'),
+                        ],
+                      ),
                     ),
                   ),
+
+                  // Entry List
                   Expanded(
                     child: _isLoading
                         ? _buildSkeleton()
                         : filtered.isEmpty
                             ? _buildEmptyState()
                             : ListView.builder(
-                                padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                                padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
                                 itemCount: filtered.length,
                                 itemBuilder: (context, index) {
                                   final entry = filtered[index];
-                                  return _websiteStyleEntryCard(entry);
+                                  return _minimalistEntryCard(entry);
                                 },
                               ),
                   ),
@@ -630,47 +845,79 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
   }
 
   Widget _buildEmptyState() {
+    final isFavoritesOnly = _activeFilterTab == 'favorites';
+    final hasSearch = _searchQuery.trim().isNotEmpty;
+
+    final IconData icon = isFavoritesOnly
+        ? Icons.star_outline_rounded
+        : hasSearch
+            ? Icons.search_off_rounded
+            : Icons.menu_book_rounded;
+
+    final String title = isFavoritesOnly
+        ? 'No favorite entries yet'
+        : hasSearch
+            ? 'No matching entries'
+            : 'No entries yet';
+
+    final String subtitle = isFavoritesOnly
+        ? 'Tap the star on any entry to pin it here'
+        : hasSearch
+            ? 'Try a different keyword or filter'
+            : 'Tap + to create your first entry';
+
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.menu_book_rounded, size: 48, color: Colors.white.withOpacity(0.15)),
-          const SizedBox(height: 12),
-          Text('No entries yet', style: AppColors.geistMedium(14).copyWith(color: Colors.white38)),
-          const SizedBox(height: 4),
-          Text('Tap + to create your first entry', style: AppColors.geistMedium(12).copyWith(color: Colors.white24)),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 42, color: Colors.white.withValues(alpha: 0.16)),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: AppColors.geistMedium(14).copyWith(color: const Color(0xFF94A3B8)),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: AppColors.geistMedium(12).copyWith(color: const Color(0xFF52657A)),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _filterChip(String value, String label, Color accentColor) {
+  Widget _filterChip(String value, String label) {
     final isSelected = _selectedPillar == value;
     return GestureDetector(
       onTap: () {
         setState(() => _selectedPillar = value);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        duration: const Duration(milliseconds: 160),
+        constraints: const BoxConstraints(minWidth: 44),
+        padding: EdgeInsets.symmetric(
+          horizontal: value == 'ALL' ? 18 : 14,
+          vertical: 8,
+        ),
         decoration: BoxDecoration(
-          color: isSelected ? accentColor.withOpacity(0.2) : AppColors.surface.withOpacity(0.4),
+          color: isSelected ? AppColors.cyan : const Color(0xFF0A1929),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? accentColor : Colors.white.withOpacity(0.08),
-            width: isSelected ? 1.5 : 1.0,
+            color: isSelected
+                ? AppColors.cyan
+                : Colors.white.withValues(alpha: 0.06),
+            width: 1.0,
           ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(color: accentColor.withOpacity(0.25), blurRadius: 10),
-                ]
-              : [],
         ),
         child: Center(
           child: Text(
             label,
-            style: AppColors.geistBold(11).copyWith(
-              color: isSelected ? accentColor : Colors.white.withOpacity(0.6),
+            style: AppColors.geistBold(12).copyWith(
+              color: isSelected ? AppColors.background : const Color(0xFF8BA3B8),
             ),
           ),
         ),
@@ -678,175 +925,251 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     );
   }
 
-  Widget _websiteStyleEntryCard(JournalEntryModel entry) {
+  String? _getEntryPreview(JournalEntryModel entry) {
+    final candidates = [
+      entry.destination,
+      entry.reason,
+      entry.energy,
+      entry.amigos,
+      entry.mindset,
+    ];
+    for (final text in candidates) {
+      if (text != null && text.trim().isNotEmpty) {
+        final cleaned = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+        if (cleaned != entry.displayTitle.trim()) {
+          return cleaned;
+        }
+      }
+    }
+    return null;
+  }
+
+  Widget _minimalistEntryCard(JournalEntryModel entry) {
     final parsedDate = DateTime.tryParse(entry.entryDate);
     final monthStr = _getMonthName(parsedDate?.month);
-    final dayStr = parsedDate?.day.toString() ?? '';
-    final yearStr = parsedDate?.year.toString() ?? '';
+    final dayStr = parsedDate != null ? parsedDate.day.toString().padLeft(2, '0') : '--';
 
     final hasD = (entry.dream != null && entry.dream!.isNotEmpty) ||
-                 (entry.destination != null && entry.destination!.isNotEmpty);
-    final hasR = entry.reason != null && entry.reason!.isNotEmpty;
-    final hasE = entry.energy != null && entry.energy!.isNotEmpty;
-    final hasA = entry.amigos != null && entry.amigos!.isNotEmpty;
-    final hasM = entry.mindset != null && entry.mindset!.isNotEmpty;
+        (entry.destination != null && entry.destination!.isNotEmpty) ||
+        entry.media.any((m) => m.fieldName == 'destination' || m.fieldName == 'dream');
+    final hasR = (entry.reason != null && entry.reason!.isNotEmpty) ||
+        entry.media.any((m) => m.fieldName == 'reason');
+    final hasE = (entry.energy != null && entry.energy!.isNotEmpty) ||
+        entry.media.any((m) => m.fieldName == 'energy');
+    final hasA = (entry.amigos != null && entry.amigos!.isNotEmpty) ||
+        entry.media.any((m) => m.fieldName == 'amigos');
+    final hasM = (entry.mindset != null && entry.mindset!.isNotEmpty) ||
+        entry.media.any((m) => m.fieldName == 'mindset');
 
-    final firstImage = entry.media.isNotEmpty ? entry.media.first : null;
+    final activeLetters = <String>[
+      if (hasD) 'D',
+      if (hasR) 'R',
+      if (hasE) 'E',
+      if (hasA) 'A',
+      if (hasM) 'M',
+    ];
+
+    final preview = _getEntryPreview(entry);
     final isFavorite = entry.isFavorite;
+    final mediaCount = entry.media.length;
+    const goldColor = Color(0xFFF5C451);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showEntryDetail(entry),
-          borderRadius: BorderRadius.circular(16),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: isFavorite
-                  ? const Color(0xFFFBBF24).withOpacity(0.04)
-                  : const Color(0xFF0C1524).withOpacity(0.7),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isFavorite
-                    ? const Color(0xFFFBBF24).withOpacity(0.3)
-                    : Colors.white.withOpacity(0.08),
-                width: isFavorite ? 1.2 : 1.0,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Material(
+          color: const Color(0xFF0A1929),
+          child: InkWell(
+            onTap: () => _showEntryDetail(entry),
+            borderRadius: BorderRadius.circular(14),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isFavorite
+                      ? goldColor.withValues(alpha: 0.28)
+                      : Colors.white.withValues(alpha: 0.06),
+                  width: 1.0,
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _toggleFavorite(entry),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: isFavorite
-                          ? const Color(0xFFFBBF24).withOpacity(0.15)
-                          : Colors.white.withOpacity(0.04),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isFavorite
-                            ? const Color(0xFFFBBF24).withOpacity(0.35)
-                            : Colors.white.withOpacity(0.04),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Subtle warm-gold left accent bar when favorited
+                    if (isFavorite)
+                      Container(
+                        width: 3,
+                        color: goldColor,
                       ),
-                    ),
-                    child: Center(
-                      child: Icon(
-                        isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                        color: isFavorite ? const Color(0xFFFBBF24) : Colors.white24,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  width: 48,
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        monthStr,
-                        style: AppColors.geistBold(10).copyWith(
-                          color: AppColors.cyan.withOpacity(0.7),
-                          letterSpacing: 1.2,
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          isFavorite ? 13 : 16,
+                          14,
+                          14,
+                          14,
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        dayStr,
-                        style: AppColors.soraBold(20).copyWith(
-                          color: Colors.white,
-                          height: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        yearStr,
-                        style: AppColors.geistMedium(9).copyWith(
-                          color: Colors.white.withOpacity(0.3),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.displayTitle,
-                              style: AppColors.hankenMedium(13).copyWith(
-                                color: Colors.white.withOpacity(0.85),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            // Compact Date Column
+                            SizedBox(
+                              width: 42,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    monthStr,
+                                    style: AppColors.geistBold(10).copyWith(
+                                      color: const Color(0xFF7B91A8),
+                                      letterSpacing: 0.8,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    dayStr,
+                                    style: AppColors.soraBold(20).copyWith(
+                                      color: const Color(0xFFF4F7FA),
+                                      height: 1.05,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                          if (isFavorite) ...[
-                            const SizedBox(width: 6),
+                            // Subtle vertical hairline divider
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFBBF24).withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: const Color(0xFFFBBF24).withOpacity(0.3),
-                                ),
+                              width: 1,
+                              height: 44,
+                              margin: const EdgeInsets.symmetric(horizontal: 14),
+                              color: Colors.white.withValues(alpha: 0.07),
+                            ),
+                            // Content Column
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    entry.displayTitle,
+                                    style: AppColors.soraBold(14).copyWith(
+                                      color: const Color(0xFFF4F7FA),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (preview != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      preview,
+                                      style: AppColors.geistMedium(12).copyWith(
+                                        color: const Color(0xFF7B91A8),
+                                        height: 1.35,
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                  if (activeLetters.isNotEmpty || mediaCount > 0 || isFavorite) ...[
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        if (activeLetters.isNotEmpty)
+                                          Text(
+                                            activeLetters.join(' · '),
+                                            style: AppColors.geistMedium(11).copyWith(
+                                              color: const Color(0xFF8BA3B8),
+                                              letterSpacing: 0.4,
+                                            ),
+                                          ),
+                                        if (mediaCount > 0) ...[
+                                          if (activeLetters.isNotEmpty)
+                                            Text(
+                                              '·',
+                                              style: AppColors.geistMedium(11).copyWith(
+                                                color: const Color(0xFF52657A),
+                                              ),
+                                            ),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.photo_outlined,
+                                                size: 13,
+                                                color: Color(0xFF7B91A8),
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                '$mediaCount',
+                                                style: AppColors.geistMedium(11).copyWith(
+                                                  color: const Color(0xFF7B91A8),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                        if (isFavorite) ...[
+                                          if (activeLetters.isNotEmpty || mediaCount > 0)
+                                            Text(
+                                              '·',
+                                              style: AppColors.geistMedium(11).copyWith(
+                                                color: const Color(0xFF52657A),
+                                              ),
+                                            ),
+                                          Text(
+                                            'Favorite',
+                                            style: AppColors.geistBold(11).copyWith(
+                                              color: goldColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ],
                               ),
-                              child: Text(
-                                '★ Favorite',
-                                style: AppColors.geistBold(9).copyWith(
-                                  color: const Color(0xFFFBBF24),
+                            ),
+                            const SizedBox(width: 10),
+                            // Right Controls: Favorite Star + Chevron
+                            Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _toggleFavorite(entry),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: Icon(
+                                      isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                                      color: isFavorite ? goldColor : const Color(0xFF52657A),
+                                      size: 20,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(height: 8),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    size: 18,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          if (hasD) _badgeLetter('D', const Color(0xFF00DBE9)),
-                          if (hasR) _badgeLetter('R', const Color(0xFFFFABF0)),
-                          if (hasE) _badgeLetter('E', const Color(0xFF38BDF8)),
-                          if (hasA) _badgeLetter('A', const Color(0xFFFACC15)),
-                          if (hasM) _badgeLetter('M', const Color(0xFF4ADE80)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (firstImage != null) ...[
-                  const SizedBox(width: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      firstImage.fileUrl,
-                      width: 44,
-                      height: 44,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                     ),
-                  ),
-                ],
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: Colors.white.withOpacity(0.2),
-                  size: 20,
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -861,25 +1184,6 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
       itemBuilder: (_, __) => const Padding(
         padding: EdgeInsets.only(bottom: 12),
         child: SkeletonFeaturedCard(),
-      ),
-    );
-  }
-
-  Widget _badgeLetter(String letter, Color color) {
-    return Container(
-      margin: const EdgeInsets.only(right: 4),
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.18),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Center(
-        child: Text(
-          letter,
-          style: AppColors.geistBold(10).copyWith(color: color),
-        ),
       ),
     );
   }

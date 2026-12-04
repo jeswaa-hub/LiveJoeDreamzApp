@@ -1,24 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dream_community_app/features/home/screens/community_hub_screen.dart';
 import 'package:dream_community_app/features/admin/screens/admin_dashboard_screen.dart';
-import 'package:dream_community_app/features/community_tier/screens/community_tier_screen.dart';
-import 'package:dream_community_app/shared/widgets/space_background.dart';
+import 'package:dream_community_app/features/auth/screens/login_screen.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 
-/// Cinematic App Launch Loading Screen
-/// Features:
-/// 1. Deep space background with drifting stars and subtle cyan ambient aura.
-/// 2. LiveJoeDreamz Crest with smooth breathing pulse.
-/// 3. "LIVEJOEDREAMZ" typographic loading bar that fills with glowing electric cyan.
-/// 4. Horizontal center laser split upon 100% completion.
-/// 5. Top shutter slides UP and bottom shutter slides DOWN, parting to reveal the Home Screen.
+/// Minimalist Threads-inspired App Launch Loading Screen for LiveJoeDreamz.
+/// Sequence:
+/// 1. Full jumping silhouette (center) fills smoothly feet -> fingertips in pure white.
+/// 2. "LIVEJOEDREAMZ" (bottom) flows letter-by-letter in pure white to 100%.
+/// 3. At 100%, the launch screen vibrates/shakes briefly, then opens bottom-to-top
+///    with an organic distorted liquid-wave shape revealing the destination screen.
 class AppLaunchLoadingScreen extends StatefulWidget {
   const AppLaunchLoadingScreen({super.key});
 
@@ -28,28 +25,17 @@ class AppLaunchLoadingScreen extends StatefulWidget {
 
 class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     with TickerProviderStateMixin {
-  // Cosmic animations
-  late AnimationController _driftController;
-  late AnimationController _twinkleController;
+  late final AnimationController _entryController;
+  late final Animation<double> _entryOpacity;
+  late final Animation<double> _logoScale;
 
-  // Logo breathing animation
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  late final AnimationController _fillController;
+  late final Animation<double> _fillAnimation;
 
-  // Text loading fill animation (0% -> 100%)
-  late AnimationController _fillController;
-  late Animation<double> _fillAnimation;
+  late final AnimationController _shakeController;
+  late final AnimationController _revealController;
+  late final Animation<double> _revealAnimation;
 
-  // Connecting 3-dot animation
-  late AnimationController _dotsController;
-
-  // Shutter parting animation (Mahahati sa gitna: Top moves up, Bottom moves down)
-  late AnimationController _splitController;
-  late Animation<double> _splitAnimation;
-
-  // State flags
-  bool _isSplitting = false;
-  bool _isConnected = false;
   Widget? _destinationWidget;
   Completer<void>? _authCheckCompleter;
 
@@ -57,70 +43,59 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
   void initState() {
     super.initState();
 
-    // 1. Cosmic drifting and twinkling
-    _driftController = AnimationController(
+    // 1. Quiet spring pop-in
+    _entryController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 40),
-    )..repeat();
-
-    _twinkleController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..repeat(reverse: true);
-
-    // 2. Logo breathing scale
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1600),
-    )..repeat(reverse: true);
-
-    _pulseAnimation = Tween<double>(begin: 0.95, end: 1.05).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+      duration: const Duration(milliseconds: 520),
+    );
+    _entryOpacity = CurvedAnimation(
+      parent: _entryController,
+      curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
+    );
+    _logoScale = Tween<double>(begin: 0.88, end: 1.0).animate(
+      CurvedAnimation(parent: _entryController, curve: Curves.easeOutBack),
     );
 
-    // 3. Fill controller (1600ms smooth fill)
+    // 2. Smooth 0% -> 100% fill for silhouette + LIVEJOEDREAMZ
     _fillController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 1550),
     );
-
     _fillAnimation = CurvedAnimation(
       parent: _fillController,
-      curve: Curves.easeInOutCubic,
+      curve: Curves.easeInOutQuart,
     );
 
-    // 4. Connecting 3 dots animation
-    _dotsController = AnimationController(
+    // 3. Subtle energetic micro-shake on the silhouette once 100% loaded
+    _shakeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    )..repeat();
+      duration: const Duration(milliseconds: 280),
+    );
 
-    // 5. Split controller (700ms parting blast shutters)
-    _splitController = AnimationController(
+    // 4. Bottom-to-top distorted wave reveal
+    _revealController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 700),
     );
-
-    _splitAnimation = CurvedAnimation(
-      parent: _splitController,
+    _revealAnimation = CurvedAnimation(
+      parent: _revealController,
       curve: Curves.easeInOutCubic,
     );
 
-    _splitController.addStatusListener((status) {
+    _revealController.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted && _destinationWidget != null) {
         Navigator.of(context).pushReplacement(
           PageRouteBuilder(
-            pageBuilder: (context, animation, secondaryAnimation) => _destinationWidget!,
+            pageBuilder: (_, _, _) => _destinationWidget!,
             transitionDuration: Duration.zero,
           ),
         );
       }
     });
 
-    // Trigger auth check and sequence
     _authCheckCompleter = Completer<void>();
     _checkAuth();
-    _startAnimationSequence();
+    _runLaunchSequence();
   }
 
   Future<void> _checkAuth() async {
@@ -139,16 +114,18 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
             isAdmin = user.isAdmin;
           } catch (_) {}
         }
-        if (isAdmin) {
-          _destinationWidget = const AdminDashboardScreen();
-        } else {
-          _destinationWidget = const CommunityHubScreen(initialIndex: 0);
-        }
+        setState(() {
+          _destinationWidget = isAdmin
+              ? const AdminDashboardScreen()
+              : const CommunityHubScreen(initialIndex: 0);
+        });
       } else {
-        _destinationWidget = const CommunityTierScreen();
+        setState(() => _destinationWidget = const LoginScreen());
       }
     } catch (_) {
-      _destinationWidget = const CommunityTierScreen();
+      if (mounted) {
+        setState(() => _destinationWidget = const LoginScreen());
+      }
     } finally {
       if (!(_authCheckCompleter?.isCompleted ?? true)) {
         _authCheckCompleter?.complete();
@@ -156,172 +133,235 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     }
   }
 
-  Future<void> _startAnimationSequence() async {
-    // Brief initial cosmic settling pause
-    await Future.delayed(const Duration(milliseconds: 250));
+  Future<void> _runLaunchSequence() async {
+    _entryController.forward();
+    await Future.delayed(const Duration(milliseconds: 160));
     if (!mounted) return;
 
-    // Start filling LIVEJOEDREAMZ text bar
+    // Fill silhouette & LIVEJOEDREAMZ to 100%
     await _fillController.forward();
     if (!mounted) return;
 
-    // Ensure auth resolution is finished
     if (_destinationWidget == null) {
       await _authCheckCompleter?.future;
     }
     if (!mounted) return;
 
-    // Pause briefly at 100% full so user sees "Connected!" and the laser cut
-    setState(() {
-      _isConnected = true;
-      _isSplitting = true;
-    });
-    await Future.delayed(const Duration(milliseconds: 320));
+    // Brief hold at full 100% white, then vibrate/shake!
+    await Future.delayed(const Duration(milliseconds: 120));
+    if (!mounted) return;
+    await _shakeController.forward();
     if (!mounted) return;
 
-    // Part the screen horizontally (top up, bottom down)
-    _splitController.forward();
+    // Open bottom-to-top with distorted wave shape
+    _revealController.forward();
   }
 
   @override
   void dispose() {
-    _driftController.dispose();
-    _twinkleController.dispose();
-    _pulseController.dispose();
+    _entryController.dispose();
     _fillController.dispose();
-    _dotsController.dispose();
-    _splitController.dispose();
+    _shakeController.dispose();
+    _revealController.dispose();
     super.dispose();
+  }
+
+  /// Rising pure-white fill inside Joe's full silhouette (reaches 100% solid white including fingertips)
+  Widget _buildRisingSilhouette(double progress, double height) {
+    if (progress >= 0.995) {
+      return Image.asset(
+        'assets/images/joe_silhouette_white.png',
+        height: height,
+        fit: BoxFit.contain,
+      );
+    }
+
+    const feather = 0.14;
+    final rawLead = progress * (1.0 + feather);
+    final lead = rawLead.clamp(0.0, 1.0);
+    final trail = (rawLead - feather).clamp(0.0, 1.0);
+
+    return SizedBox(
+      height: height,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Opacity(
+            opacity: 0.14,
+            child: Image.asset(
+              'assets/images/joe_silhouette_white.png',
+              height: height,
+              fit: BoxFit.contain,
+            ),
+          ),
+          ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (bounds) {
+              return LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [
+                  Colors.white,
+                  Colors.white,
+                  Colors.white.withValues(alpha: 0.0),
+                ],
+                stops: [0.0, trail, lead],
+              ).createShader(bounds);
+            },
+            child: Image.asset(
+              'assets/images/joe_silhouette_white.png',
+              height: height,
+              fit: BoxFit.contain,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Threads-inspired pure-white letter-by-letter flowing "LIVEJOEDREAMZ" (reaches 100% solid white!)
+  Widget _buildFlowingWordmark(double progress, double fontSize) {
+    final style = GoogleFonts.plusJakartaSans(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.4,
+      height: 1.1,
+    );
+
+    if (progress >= 0.995) {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          'LIVEJOEDREAMZ',
+          style: style.copyWith(color: Colors.white),
+        ),
+      );
+    }
+
+    const feather = 0.18;
+    final rawLead = progress * (1.0 + feather);
+    final lead = rawLead.clamp(0.0, 1.0);
+    final trail = (rawLead - feather).clamp(0.0, 1.0);
+
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Text(
+            'LIVEJOEDREAMZ',
+            style: style.copyWith(color: Colors.white.withValues(alpha: 0.14)),
+          ),
+          ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (bounds) {
+              return LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  Colors.white,
+                  Colors.white,
+                  Colors.white.withValues(alpha: 0.0),
+                ],
+                stops: [0.0, trail, lead],
+              ).createShader(bounds);
+            },
+            child: Text(
+              'LIVEJOEDREAMZ',
+              style: style.copyWith(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.sizeOf(context);
-    final screenH = screenSize.height;
-    final screenW = screenSize.width;
-    final halfH = screenH / 2;
-
     return Scaffold(
-      backgroundColor: const Color(0xFF040A12),
+      backgroundColor: const Color(0xFF051424),
       body: Stack(
         children: [
-          // LAYER 0: Revealed Home Screen (ready behind the parting shutters)
+          // Layer 0: Destination screen already mounted behind the distorted reveal curtain
           if (_destinationWidget != null)
             Positioned.fill(
               child: _destinationWidget!,
             ),
 
-          // LAYER 1: Top Shutter (Clips top half, slides UP)
+          // Layer 1: Launch screen overlay (shakes on 100%, then lifts bottom-to-top with distorted wave)
           AnimatedBuilder(
-            animation: _splitAnimation,
+            animation: Listenable.merge([
+              _entryController,
+              _fillController,
+              _shakeController,
+              _revealController,
+            ]),
             builder: (context, _) {
-              final splitVal = _splitAnimation.value;
-              final offsetY = -halfH * 1.15 * splitVal;
+              final progress = _fillAnimation.value;
+              final shakeT = _shakeController.value;
+              final revealT = _revealAnimation.value;
 
-              return Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: halfH,
-                child: Transform.translate(
-                  offset: Offset(0, offsetY),
-                  child: ClipRect(
-                    child: Stack(
-                      children: [
-                        // OverflowBox renders the complete splash aligned to the top
-                        OverflowBox(
-                          alignment: Alignment.topCenter,
-                          minWidth: screenW,
-                          maxWidth: screenW,
-                          minHeight: screenH,
-                          maxHeight: screenH,
-                          child: _buildFullSplashContent(screenSize),
-                        ),
+              // Subtle, crisp damped shake applied exclusively to the silhouette
+              double dx = 0;
+              double dy = 0;
+              if (shakeT > 0 && shakeT < 1) {
+                final envelope = math.sin(shakeT * math.pi);
+                dx = math.sin(shakeT * 8 * math.pi) * 3.8 * envelope;
+                dy = math.cos(shakeT * 10 * math.pi) * 1.4 * envelope;
+              }
 
-                        // Glowing electric cyan laser seam on the bottom edge
-                        if (_isSplitting)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 2,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.cyan,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.cyan.withOpacity(0.95),
-                                    blurRadius: 10,
-                                    spreadRadius: 2,
+              return ClipPath(
+                clipper: _BottomToTopDistortedClipper(progress: revealT),
+                child: Container(
+                  width: double.infinity,
+                  height: double.infinity,
+                  color: const Color(0xFF051424),
+                  child: SafeArea(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final maxW = constraints.maxWidth;
+                        final maxH = constraints.maxHeight;
+                        final silhouetteHeight = (maxH * 0.27).clamp(150.0, 240.0);
+                        final wordFontSize = (maxW * 0.058).clamp(18.0, 26.0);
+
+                        return SizedBox(
+                          width: double.infinity,
+                          height: double.infinity,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: (maxW * 0.08).clamp(24.0, 48.0),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                const Spacer(flex: 5),
+
+                                // Centerpiece: Full unclipped jumping silhouette (shakes subtly on 100%)
+                                Opacity(
+                                  opacity: _entryOpacity.value,
+                                  child: Transform.translate(
+                                    offset: Offset(dx, dy),
+                                    child: Transform.scale(
+                                      scale: _logoScale.value,
+                                      child: _buildRisingSilhouette(progress, silhouetteHeight),
+                                    ),
                                   ),
-                                  const BoxShadow(
-                                    color: Colors.white,
-                                    blurRadius: 4,
-                                  ),
-                                ],
-                              ),
+                                ),
+
+                                const Spacer(flex: 4),
+
+                                // Bottom (steady): Flowing white LIVEJOEDREAMZ
+                                Opacity(
+                                  opacity: _entryOpacity.value,
+                                  child: _buildFlowingWordmark(progress, wordFontSize),
+                                ),
+
+                                SizedBox(height: (maxH * 0.065).clamp(36.0, 60.0)),
+                              ],
                             ),
                           ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-
-          // LAYER 2: Bottom Shutter (Clips bottom half, slides DOWN)
-          AnimatedBuilder(
-            animation: _splitAnimation,
-            builder: (context, _) {
-              final splitVal = _splitAnimation.value;
-              final offsetY = halfH * 1.15 * splitVal;
-
-              return Positioned(
-                top: halfH,
-                left: 0,
-                right: 0,
-                height: halfH,
-                child: Transform.translate(
-                  offset: Offset(0, offsetY),
-                  child: ClipRect(
-                    child: Stack(
-                      children: [
-                        // OverflowBox renders the complete splash aligned to the bottom
-                        OverflowBox(
-                          alignment: Alignment.bottomCenter,
-                          minWidth: screenW,
-                          maxWidth: screenW,
-                          minHeight: screenH,
-                          maxHeight: screenH,
-                          child: _buildFullSplashContent(screenSize),
-                        ),
-
-                        // Glowing electric cyan laser seam on the top edge
-                        if (_isSplitting)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: 0,
-                            height: 2,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.cyan,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.cyan.withOpacity(0.95),
-                                    blurRadius: 10,
-                                    spreadRadius: 2,
-                                  ),
-                                  const BoxShadow(
-                                    color: Colors.white,
-                                    blurRadius: 4,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -330,294 +370,55 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
           ),
         ],
       ),
-    );
-  }
-
-  /// Full Splash Screen content (Identical instance for both top & bottom shutters)
-  /// Positioned so the exact horizontal cut line (Y = screenH / 2) passes right
-  /// through the horizontal equator of "LIVEJOEDREAMZ".
-  Widget _buildFullSplashContent(Size screenSize) {
-    final centerY = screenSize.height / 2;
-
-    return Container(
-      width: screenSize.width,
-      height: screenSize.height,
-      color: const Color(0xFF040A12),
-      child: Stack(
-        children: [
-          // 1. Cosmic Drifting Stars & Nebula
-          SpaceBackground(
-            driftController: _driftController,
-            twinkleController: _twinkleController,
-            child: const SizedBox.expand(),
-          ),
-
-          // 2. Central Cyan Ambient Glow Aura
-          Center(
-            child: IgnorePointer(
-              child: Container(
-                width: 320,
-                height: 320,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.cyan.withOpacity(0.16),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // 3. Live Joe Dreamz Crest Logo (Positioned above the center cut)
-          Positioned(
-            bottom: (screenSize.height - centerY) + 38,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: ScaleTransition(
-                scale: _pulseAnimation,
-                child: Image.asset(
-                  'assets/images/LiveJoeDreamzLogo.png',
-                  width: 125,
-                  height: 125,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                ),
-              ),
-            ),
-          ),
-
-          // 4. LIVEJOEDREAMZ Text Loading Bar (Centered exactly on the cut line Y = centerY)
-          Positioned(
-            top: centerY - 18,
-            left: 0,
-            right: 0,
-            height: 36,
-            child: Center(
-              child: _buildLiveJoeDreamzLoadingBar(),
-            ),
-          ),
-
-          // 5. Dynamic Status & Percentage (Positioned below the center cut)
-          Positioned(
-            top: centerY + 34,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: _buildProgressDetails(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// "LIVEJOEDREAMZ" Athletic Typography Loading Bar
-  /// Dim base layer + glowing electric cyan fill clipped to progress (0.0 -> 1.0)
-  Widget _buildLiveJoeDreamzLoadingBar() {
-    return AnimatedBuilder(
-      animation: _fillAnimation,
-      builder: (context, _) {
-        final progress = _fillAnimation.value;
-
-        return IntrinsicWidth(
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Base unfilled dim text
-              Text(
-                'LIVEJOEDREAMZ',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.russoOne(
-                  fontSize: 24,
-                  letterSpacing: 4.5,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white.withOpacity(0.18),
-                ),
-              ),
-
-              // Filled electric cyan text clipped horizontally
-              ClipRect(
-                clipper: _TextFillClipper(progress),
-                child: Text(
-                  'LIVEJOEDREAMZ',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.russoOne(
-                    fontSize: 24,
-                    letterSpacing: 4.5,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.cyan,
-                    shadows: [
-                      Shadow(
-                        color: AppColors.cyan.withOpacity(0.9),
-                        blurRadius: 18,
-                      ),
-                      const Shadow(
-                        color: AppColors.cyan,
-                        blurRadius: 6,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Glowing laser cursor sweep along the fill leading edge
-              if (progress > 0.02 && progress < 0.98)
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment(-1.0 + (progress * 2.0), 0.0),
-                    child: Container(
-                      width: 2.5,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(1.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.cyan,
-                            blurRadius: 8,
-                            spreadRadius: 2.5,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  /// Progress Percentage & "Connecting..." / "Connected!" Status
-  Widget _buildProgressDetails() {
-    return AnimatedBuilder(
-      animation: _fillAnimation,
-      builder: (context, _) {
-        final percent = (_fillAnimation.value * 100).toInt().clamp(0, 100);
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Percentage readout
-            Text(
-              '$percent%',
-              style: GoogleFonts.sora(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.cyan,
-                letterSpacing: 2.0,
-              ),
-            ),
-
-            const SizedBox(height: 6),
-
-            // Dynamic Status: "Connecting • • •" or "Connected!"
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              child: _isConnected
-                  ? Row(
-                      key: const ValueKey('connected'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 5,
-                          height: 5,
-                          decoration: const BoxDecoration(
-                            color: AppColors.cyan,
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.cyan,
-                                blurRadius: 6,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Connected!',
-                          style: GoogleFonts.hankenGrotesk(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.cyan,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                      ],
-                    )
-                  : Row(
-                      key: const ValueKey('connecting'),
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          'Connecting',
-                          style: GoogleFonts.hankenGrotesk(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withOpacity(0.65),
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        _buildAnimatedDot(0),
-                        const SizedBox(width: 3),
-                        _buildAnimatedDot(1),
-                        const SizedBox(width: 3),
-                        _buildAnimatedDot(2),
-                      ],
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildAnimatedDot(int index) {
-    return AnimatedBuilder(
-      animation: _dotsController,
-      builder: (context, _) {
-        // Sequential staggered sine wave for smooth 3-dot pulse
-        final t = (_dotsController.value - (index * 0.25)) % 1.0;
-        final opacity = (sin(t * 2 * pi) * 0.45 + 0.55).clamp(0.2, 1.0);
-        return Container(
-          width: 3.5,
-          height: 3.5,
-          decoration: BoxDecoration(
-            color: AppColors.cyan.withOpacity(opacity),
-            shape: BoxShape.circle,
-            boxShadow: [
-              if (opacity > 0.65)
-                BoxShadow(
-                  color: AppColors.cyan.withOpacity(0.7),
-                  blurRadius: 4,
-                  spreadRadius: 1,
-                ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
 
-/// Precise horizontal clipper for text fill
-class _TextFillClipper extends CustomClipper<Rect> {
+/// Clips the dark launch screen from bottom to top using an organic, distorted wave edge.
+class _BottomToTopDistortedClipper extends CustomClipper<Path> {
   final double progress;
-  _TextFillClipper(this.progress);
+
+  _BottomToTopDistortedClipper({required this.progress});
 
   @override
-  Rect getClip(Size size) {
-    return Rect.fromLTWH(0, 0, size.width * progress.clamp(0.0, 1.0), size.height);
+  Path getClip(Size size) {
+    final path = Path();
+    if (progress <= 0.0) {
+      path.addRect(Rect.fromLTWH(0, 0, size.width, size.height));
+      return path;
+    }
+    if (progress >= 1.0) {
+      return path;
+    }
+
+    // Wave amplitude swells strongly in mid-transition, flattens at start/end
+    final waveStrength = math.sin(progress * math.pi);
+    final maxAmp = size.height * 0.14 * waveStrength;
+
+    // Base curtain edge rises from slightly below bottom to above top so full wave clears screen
+    final baseY = size.height * (1.0 - progress * 1.24) + (maxAmp * 0.6);
+
+    path.moveTo(0, 0);
+    path.lineTo(size.width, 0);
+
+    // Sample distorted asymmetric multi-frequency wave from right to left along the rising edge
+    const steps = 36;
+    for (int i = steps; i >= 0; i--) {
+      final t = i / steps; // 1.0 -> 0.0
+      final x = size.width * t;
+      final wave1 = math.sin((t * 2.4 + progress * 2.2) * math.pi) * maxAmp * 0.72;
+      final wave2 = math.cos((t * 4.5 - progress * 3.4) * math.pi) * maxAmp * 0.38;
+      final arch = math.sin(t * math.pi) * (maxAmp * 0.55);
+      final y = (baseY + wave1 + wave2 - arch).clamp(-40.0, size.height + 40.0);
+      path.lineTo(x, y);
+    }
+
+    path.close();
+    return path;
   }
 
   @override
-  bool shouldReclip(_TextFillClipper oldClipper) => oldClipper.progress != progress;
+  bool shouldReclip(covariant _BottomToTopDistortedClipper oldClipper) {
+    return oldClipper.progress != progress;
+  }
 }

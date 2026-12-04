@@ -74,7 +74,8 @@ class PodcastScreenState extends State<PodcastScreen> {
     final isSmallScreen = screenWidth < 380;
     final horizontalPadding = isSmallScreen ? 14.0 : 18.0;
 
-    final hasPodcastAccess = _user?.hasPodcastAccess == true || _user?.hasAdminAccess == true;
+    // D.R.E.A.M Podcast is 100% free for all guest accounts
+    const hasPodcastAccess = true;
 
     final filtered = _searchQuery.isEmpty
         ? _episodes

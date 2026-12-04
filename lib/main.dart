@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
-import 'package:dream_community_app/features/auth/screens/splash_screen.dart';
 import 'package:dream_community_app/features/auth/screens/app_launch_loading_screen.dart';
 import 'package:dream_community_app/features/auth/screens/login_screen.dart';
 import 'package:dream_community_app/features/auth/screens/register_screen.dart';
@@ -43,18 +41,14 @@ void main() async {
     FlutterError.presentError(details);
   };
 
-  final prefs = await SharedPreferences.getInstance();
-  final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
-
   // Start background sync heartbeat globally on app boot
   PendingApprovalSyncService.instance.startHeartbeat();
 
-  runApp(DreamApp(hasSeenOnboarding: hasSeenOnboarding));
+  runApp(const DreamApp());
 }
 
 class DreamApp extends StatelessWidget {
-  final bool hasSeenOnboarding;
-  const DreamApp({super.key, required this.hasSeenOnboarding});
+  const DreamApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +58,7 @@ class DreamApp extends StatelessWidget {
       builder: (context, child) => NetworkStatusBanner(child: child ?? const SizedBox.shrink()),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
-      home: hasSeenOnboarding ? const AppLaunchLoadingScreen() : const SplashScreen(),
+      home: const AppLaunchLoadingScreen(),
       onGenerateRoute: (settings) {
         final rawName = settings.name ?? '';
         Uri uri;
@@ -120,7 +114,7 @@ class DreamApp extends StatelessWidget {
 
         // 4. Standard App Routes Map
         final staticRoutes = <String, WidgetBuilder>{
-          '/': (context) => hasSeenOnboarding ? const AppLaunchLoadingScreen() : const SplashScreen(),
+          '/': (context) => const AppLaunchLoadingScreen(),
           '/login': (context) => const LoginScreen(),
           '/register': (context) => const RegisterScreen(),
           '/activities': (context) => const ActivitiesScreen(),

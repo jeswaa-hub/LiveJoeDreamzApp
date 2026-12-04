@@ -2,20 +2,24 @@ import 'package:dream_community_app/core/config/api_config.dart';
 
 class JournalEntryMediaModel {
   final int id;
+  final String fieldName;
   final String fileName;
   final String fileUrl;
   final String? fileType;
 
   JournalEntryMediaModel({
     required this.id,
+    this.fieldName = 'dream',
     required this.fileName,
     required this.fileUrl,
     this.fileType,
   });
 
   factory JournalEntryMediaModel.fromJson(Map<String, dynamic> json) {
+    final rawField = (json['field_name'] ?? 'dream').toString().toLowerCase().trim();
     return JournalEntryMediaModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
+      fieldName: rawField.isNotEmpty ? rawField : 'dream',
       fileName: json['file_name'] ?? '',
       fileUrl: ApiConfig.resolveUrl(json['file_url']) ?? '',
       fileType: json['file_type'],

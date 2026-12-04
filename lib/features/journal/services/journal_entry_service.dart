@@ -6,11 +6,13 @@ class PickedMediaFile {
   final List<int> bytes;
   final String fileName;
   final bool isVideo;
+  final String fieldName;
 
   PickedMediaFile({
     required this.bytes,
     required this.fileName,
     this.isVideo = false,
+    this.fieldName = 'dream',
   });
 }
 
@@ -56,6 +58,7 @@ class JournalEntryService {
     String? amigos,
     String? mindset,
     List<PickedMediaFile>? mediaFiles,
+    void Function(int sent, int total)? onSendProgress,
   }) async {
     try {
       final mapData = <String, dynamic>{
@@ -70,14 +73,20 @@ class JournalEntryService {
 
       if (mediaFiles != null && mediaFiles.isNotEmpty) {
         final files = <MultipartFile>[];
-        for (final item in mediaFiles) {
+        for (var i = 0; i < mediaFiles.length; i++) {
+          final item = mediaFiles[i];
           files.add(MultipartFile.fromBytes(item.bytes, filename: item.fileName));
+          mapData['media_fields[$i]'] = item.fieldName;
         }
         mapData['media[]'] = files;
       }
 
       final formData = FormData.fromMap(mapData);
-      final response = await _dio.post('/user/journals', data: formData);
+      final response = await _dio.post(
+        '/user/journals',
+        data: formData,
+        onSendProgress: onSendProgress,
+      );
 
       final data = response.data;
       if (data['success'] == true && data['entry'] != null) {
@@ -101,6 +110,7 @@ class JournalEntryService {
     String? mindset,
     List<PickedMediaFile>? mediaFiles,
     List<int>? deleteMediaIds,
+    void Function(int sent, int total)? onSendProgress,
   }) async {
     try {
       final mapData = <String, dynamic>{
@@ -116,8 +126,10 @@ class JournalEntryService {
 
       if (mediaFiles != null && mediaFiles.isNotEmpty) {
         final files = <MultipartFile>[];
-        for (final item in mediaFiles) {
+        for (var i = 0; i < mediaFiles.length; i++) {
+          final item = mediaFiles[i];
           files.add(MultipartFile.fromBytes(item.bytes, filename: item.fileName));
+          mapData['media_fields[$i]'] = item.fieldName;
         }
         mapData['media[]'] = files;
       }
@@ -129,7 +141,11 @@ class JournalEntryService {
       }
 
       final formData = FormData.fromMap(mapData);
-      final response = await _dio.post('/user/journals/$id', data: formData);
+      final response = await _dio.post(
+        '/user/journals/$id',
+        data: formData,
+        onSendProgress: onSendProgress,
+      );
 
       final data = response.data;
       if (data['success'] == true && data['entry'] != null) {

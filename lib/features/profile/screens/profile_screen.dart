@@ -10,6 +10,7 @@ import 'package:dream_community_app/features/admin/widgets/admin_user_roles_shee
 import 'package:dream_community_app/features/community_tier/screens/community_tier_screen.dart';
 import 'package:dream_community_app/features/profile/widgets/change_password_modal.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
+import 'package:dream_community_app/shared/widgets/skeleton.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool showBackButton;
@@ -154,7 +155,7 @@ class ProfileScreenState extends State<ProfileScreen>
                       Navigator.pop(ctx);
                       await AuthService().logout();
                       if (mounted) {
-                        Navigator.pushReplacementNamed(context, '/login');
+                        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
                       }
                     },
                     child: Container(
@@ -185,6 +186,97 @@ class ProfileScreenState extends State<ProfileScreen>
     );
   }
 
+  Widget _buildProfileSkeleton() {
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
+      child: Column(
+        children: [
+          // Top bar skeleton
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              SkeletonBox(width: 96, height: 22, borderRadius: 6),
+              Row(
+                children: [
+                  SkeletonBox(width: 38, height: 38, borderRadius: 12),
+                  SizedBox(width: 8),
+                  SkeletonBox(width: 38, height: 38, borderRadius: 12),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          // Centered Avatar & Identity Skeleton
+          const SkeletonBox(width: 88, height: 88, borderRadius: 44),
+          const SizedBox(height: 14),
+          const SkeletonBox(width: 160, height: 18, borderRadius: 6),
+          const SizedBox(height: 8),
+          const SkeletonBox(width: 110, height: 22, borderRadius: 12),
+          const SizedBox(height: 24),
+
+          // 2-Column Metrics Bento Skeleton
+          const Row(
+            children: [
+              Expanded(
+                child: SkeletonBox(width: double.infinity, height: 84, borderRadius: 14),
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: SkeletonBox(width: double.infinity, height: 84, borderRadius: 14),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Account Info Card Skeleton
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 120, height: 13, borderRadius: 4),
+                SizedBox(height: 16),
+                SkeletonBox(width: double.infinity, height: 16, borderRadius: 4),
+                SizedBox(height: 14),
+                SkeletonBox(width: double.infinity, height: 16, borderRadius: 4),
+                SizedBox(height: 14),
+                SkeletonBox(width: 210, height: 16, borderRadius: 4),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Bio Card Skeleton
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 80, height: 13, borderRadius: 4),
+                SizedBox(height: 12),
+                SkeletonBox(width: double.infinity, height: 12, borderRadius: 4),
+                SizedBox(height: 8),
+                SkeletonBox(width: 190, height: 12, borderRadius: 4),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isAdmin = _user?.isAdmin == true;
@@ -193,9 +285,7 @@ class ProfileScreenState extends State<ProfileScreen>
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: _isLoading
-            ? const Center(
-                child: CircularProgressIndicator(color: AppColors.cyan, strokeWidth: 2.5),
-              )
+            ? _buildProfileSkeleton()
             : RefreshIndicator(
                 onRefresh: _onRefresh,
                 color: AppColors.cyan,
@@ -649,97 +739,26 @@ class ProfileScreenState extends State<ProfileScreen>
           if (widget.showBackButton || Navigator.canPop(context)) ...[
             GestureDetector(
               onTap: () => Navigator.pop(context),
-              child: Container(
-                margin: const EdgeInsets.only(right: 14),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D1527),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0x22FFFFFF)),
-                ),
-                child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.only(right: 12, top: 4, bottom: 4),
+                child: Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFFF4F7FA), size: 18),
               ),
             ),
           ],
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text('My Profile', style: AppColors.soraBold(22)),
-                  const SizedBox(width: 8),
-                  AnimatedBuilder(
-                    animation: _pulseController,
-                    builder: (context, _) {
-                      final v = _pulseController.value;
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.cyan.withOpacity(0.12 + v * 0.08),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: AppColors.cyan.withOpacity(0.3 + v * 0.4),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 5,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: AppColors.cyan,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.cyan.withOpacity(0.6),
-                                    blurRadius: 4 + v * 3,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'ACTIVE',
-                              style: AppColors.geistBold(9).copyWith(
-                                color: AppColors.cyan,
-                                letterSpacing: 1.1,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Personal identity & D.R.E.A.M. credentials',
-                style: AppColors.geistMedium(12).copyWith(color: AppColors.textMuted),
-              ),
-            ],
+          Text(
+            'Profile',
+            style: AppColors.soraBold(22).copyWith(
+              color: const Color(0xFFF4F7FA),
+              letterSpacing: -0.2,
+            ),
           ),
           const Spacer(),
-          GestureDetector(
-            onTap: _navigateToSettings,
-            child: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D1527),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0x22FFFFFF)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.2),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.settings_outlined, color: Colors.white, size: 20),
-            ),
+          IconButton(
+            onPressed: _navigateToSettings,
+            tooltip: 'Settings',
+            splashRadius: 20,
+            icon: const Icon(Icons.settings_outlined, color: Color(0xFF7B91A8), size: 21),
           ),
         ],
       ),
@@ -747,7 +766,7 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 2. HERO IDENTITY BENTO (View-Only Showcase)
+  // 2. OPEN MINIMALIST IDENTITY BLOCK
   // ─────────────────────────────────────────────────────────────
   Widget _buildHeroIdentity() {
     final name = _user?.name ?? 'Dreamer';
@@ -755,142 +774,53 @@ class ProfileScreenState extends State<ProfileScreen>
     final username = (rawUsername != null && rawUsername.isNotEmpty)
         ? '@$rawUsername'
         : '@${name.replaceAll(' ', '').toLowerCase()}';
-    final email = _user?.email ?? '';
     final initial = _user?.initials ?? '?';
     final hasAvatar = _user?.resolvedAvatarUrl != null && _user!.resolvedAvatarUrl!.isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              const Color(0xFF0F1A30),
-              const Color(0xFF0B1222).withOpacity(0.95),
-            ],
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+      child: Column(
+        children: [
+          Container(
+            width: 78,
+            height: 78,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0xFF0A1929),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.12),
+                width: 1.0,
+              ),
+            ),
+            child: ClipOval(
+              child: hasAvatar
+                  ? Image.network(
+                      _user!.resolvedAvatarUrl!,
+                      width: 78,
+                      height: 78,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _buildAvatarFallback(initial),
+                    )
+                  : _buildAvatarFallback(initial),
+            ),
           ),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0x24FFFFFF)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.35),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
+          const SizedBox(height: 14),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: AppColors.soraBold(20).copyWith(
+              color: const Color(0xFFF4F7FA),
+              letterSpacing: -0.2,
             ),
-          ],
-        ),
-        child: Column(
-          children: [
-            // Avatar — view-only, no camera badge, no tap-to-edit
-            AnimatedBuilder(
-              animation: _pulseController,
-              builder: (context, _) {
-                final v = _pulseController.value;
-                return Container(
-                  width: 98,
-                  height: 98,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [AppColors.cyan, AppColors.pink],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.cyan.withOpacity(0.25 + v * 0.2),
-                        blurRadius: 14 + v * 8,
-                        spreadRadius: 1,
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(3),
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0xFF0A0E1A),
-                    ),
-                    child: ClipOval(
-                      child: hasAvatar
-                          ? Image.network(
-                              _user!.resolvedAvatarUrl!,
-                              width: 86,
-                              height: 86,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => _buildAvatarFallback(initial),
-                            )
-                          : _buildAvatarFallback(initial),
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-
-            // User Name
-            Text(
-              name,
-              textAlign: TextAlign.center,
-              style: AppColors.soraBold(20).copyWith(letterSpacing: -0.3),
-            ),
-            const SizedBox(height: 6),
-
-            // User Handle & Email Pill
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    username,
-                    style: AppColors.geistBold(13).copyWith(color: AppColors.cyan),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  width: 3,
-                  height: 3,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0x44FFFFFF),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: GestureDetector(
-                    onTap: () {
-                      if (email.isNotEmpty) {
-                        Clipboard.setData(ClipboardData(text: email));
-                        DreamToast.success(context, 'Email copied to clipboard!');
-                      }
-                    },
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            email,
-                            style: AppColors.geistMedium(13).copyWith(color: AppColors.textMuted),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.copy_rounded, color: AppColors.textMuted.withOpacity(0.5), size: 12),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            username,
+            style: AppColors.geistMedium(13).copyWith(color: const Color(0xFF7B91A8)),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }
@@ -899,52 +829,47 @@ class ProfileScreenState extends State<ProfileScreen>
     return Container(
       decoration: const BoxDecoration(
         shape: BoxShape.circle,
-        color: Color(0xFF10192C),
+        color: Color(0xFF0A1929),
       ),
       child: Center(
         child: Text(
           initial,
-          style: AppColors.soraBlack(32).copyWith(color: AppColors.cyan),
+          style: AppColors.soraBold(26).copyWith(color: AppColors.cyan),
         ),
       ),
     );
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 3. MEMBERSHIP METRICS BENTO (CHUNK 2 - Max 3 choices)
+  // 3. CLEAN 3-COLUMN SUMMARY STRIP
   // ─────────────────────────────────────────────────────────────
   Widget _buildMetricsBento() {
-    final tier = _user?.tier ?? 'free';
-    final tierDisplay = tier.isEmpty || tier == 'free' ? 'Free' : tier[0].toUpperCase() + tier.substring(1);
-    final role = _user?.role ?? 'member';
+    final rawTier = (_user?.tier ?? 'free').toLowerCase().trim();
+    final tierDisplay = (rawTier.isEmpty || rawTier == 'free' || rawTier == 'guest')
+        ? 'Free'
+        : rawTier[0].toUpperCase() + rawTier.substring(1);
+    final role = _user?.role ?? 'guest';
     final roleDisplay = role.isEmpty ? 'Guest' : role[0].toUpperCase() + role.substring(1);
     final memberSince = _user?.createdAt != null
         ? _parseMemberSince(_user!.createdAt!)
-        : 'Aug 2026';
+        : 'N/A';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFF0D1527),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0x1FFFFFFF)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.2),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          color: const Color(0xFF0A1929),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         ),
         child: Row(
           children: [
-            _metricColumn('ROLE', roleDisplay, isCyan: true),
+            _metricColumn('Role', roleDisplay),
             _verticalDivider(),
-            _metricColumn('PACKAGE', tierDisplay, isGlowing: true, onTap: _navigateToTierUpgrade),
+            _metricColumn('Package', tierDisplay, isAccent: true, onTap: _navigateToTierUpgrade),
             _verticalDivider(),
-            _metricColumn('MEMBER SINCE', memberSince),
+            _metricColumn('Joined', memberSince),
           ],
         ),
       ),
@@ -954,67 +879,25 @@ class ProfileScreenState extends State<ProfileScreen>
   Widget _metricColumn(
     String label,
     String value, {
-    bool isCyan = false,
-    bool isGlowing = false,
+    bool isAccent = false,
     VoidCallback? onTap,
   }) {
     final columnContent = Column(
       children: [
         Text(
           label,
-          style: AppColors.geistBold(10).copyWith(
-            color: AppColors.textMuted,
-            letterSpacing: 1.3,
+          style: AppColors.geistMedium(11).copyWith(
+            color: const Color(0xFF7B91A8),
           ),
         ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isCyan)
-              AnimatedBuilder(
-                animation: _pulseController,
-                builder: (context, _) {
-                  final v = _pulseController.value;
-                  return Container(
-                    width: 7,
-                    height: 7,
-                    margin: const EdgeInsets.only(right: 6),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.cyan.withOpacity(0.4 + v * 0.6),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.cyan.withOpacity(0.4 + v * 0.4),
-                          blurRadius: 5 + v * 4,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            Flexible(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppColors.soraBold(15).copyWith(
-                  color: isCyan
-                      ? AppColors.cyan
-                      : (isGlowing ? AppColors.pink : AppColors.textPrimary),
-                  shadows: isGlowing
-                      ? [
-                          Shadow(
-                            color: AppColors.pink.withOpacity(0.5),
-                            blurRadius: 10,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-            ),
-          ],
+        const SizedBox(height: 5),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppColors.soraBold(14).copyWith(
+            color: isAccent ? AppColors.cyan : const Color(0xFFF4F7FA),
+          ),
         ),
       ],
     );
@@ -1033,13 +916,13 @@ class ProfileScreenState extends State<ProfileScreen>
   Widget _verticalDivider() {
     return Container(
       width: 1,
-      height: 34,
-      color: Colors.white.withOpacity(0.08),
+      height: 30,
+      color: Colors.white.withValues(alpha: 0.06),
     );
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 4. ACCOUNT & CONTACT CREDENTIALS BENTO (View-Only)
+  // 4. UNIFIED ACCOUNT CARD
   // ─────────────────────────────────────────────────────────────
   Widget _buildAccountCredentialsBento() {
     final rawUsername = _user?.username;
@@ -1053,20 +936,18 @@ class ProfileScreenState extends State<ProfileScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Section header — no "Edit" link, view-only
           Text(
-            'ACCOUNT INFO',
-            style: AppColors.geistBold(11).copyWith(
-              color: AppColors.textMuted,
-              letterSpacing: 1.5,
+            'Account',
+            style: AppColors.geistMedium(12).copyWith(
+              color: const Color(0xFF7B91A8),
             ),
           ),
           const SizedBox(height: 10),
           Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF0D1527),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0x1FFFFFFF)),
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
             ),
             child: Column(
               children: [
@@ -1074,18 +955,19 @@ class ProfileScreenState extends State<ProfileScreen>
                   icon: Icons.alternate_email_rounded,
                   label: 'Username',
                   value: username,
+                  isPlaceholder: username == 'Not set',
                 ),
                 _rowDivider(),
                 _credentialRow(
                   icon: Icons.mail_outline_rounded,
-                  label: 'Email Address',
+                  label: 'Email',
                   value: email,
                   copyable: true,
                 ),
                 _rowDivider(),
                 _credentialRow(
                   icon: Icons.phone_outlined,
-                  label: 'Phone Number',
+                  label: 'Phone',
                   value: phone,
                   isPlaceholder: phone == 'Not set',
                 ),
@@ -1101,24 +983,9 @@ class ProfileScreenState extends State<ProfileScreen>
                   icon: Icons.lock_outline_rounded,
                   label: 'Password',
                   value: '••••••••••••',
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: AppColors.cyan.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.cyan.withOpacity(0.35)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.edit_outlined, color: AppColors.cyan, size: 12),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Change',
-                          style: AppColors.geistBold(11).copyWith(color: AppColors.cyan),
-                        ),
-                      ],
-                    ),
+                  trailing: Text(
+                    'Change',
+                    style: AppColors.geistBold(12).copyWith(color: AppColors.cyan),
                   ),
                   onTap: _showChangePasswordModal,
                 ),
@@ -1144,23 +1011,15 @@ class ProfileScreenState extends State<ProfileScreen>
           (copyable && value.isNotEmpty && value != 'Not set'
               ? () {
                   Clipboard.setData(ClipboardData(text: value));
-                  DreamToast.success(context, '$label copied to clipboard!');
+                  DreamToast.success(context, '$label copied');
                 }
               : null),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(14),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: const Color(0x14FFFFFF),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: AppColors.cyan, size: 18),
-            ),
+            Icon(icon, color: AppColors.cyan, size: 19),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -1168,14 +1027,16 @@ class ProfileScreenState extends State<ProfileScreen>
                 children: [
                   Text(
                     label,
-                    style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
+                    style: AppColors.geistMedium(11).copyWith(color: const Color(0xFF7B91A8)),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     value,
-                    style: AppColors.geistBold(14).copyWith(
-                      color: isPlaceholder ? AppColors.textMuted : AppColors.textPrimary,
+                    style: AppColors.geistMedium(14).copyWith(
+                      color: isPlaceholder ? const Color(0xFF52657A) : const Color(0xFFF4F7FA),
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
@@ -1183,7 +1044,7 @@ class ProfileScreenState extends State<ProfileScreen>
             if (trailing != null)
               trailing
             else if (copyable && value != 'Not set')
-              Icon(Icons.copy_rounded, color: AppColors.textMuted.withOpacity(0.6), size: 16),
+              const Icon(Icons.copy_rounded, color: Color(0xFF7B91A8), size: 16),
           ],
         ),
       ),
@@ -1191,79 +1052,50 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _rowDivider() {
-    return Container(
+    return Divider(
       height: 1,
-      color: Colors.white.withOpacity(0.05),
+      thickness: 1,
+      indent: 16,
+      endIndent: 16,
+      color: Colors.white.withValues(alpha: 0.05),
     );
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 5. DREAM VISION & BIO BENTO (View-Only)
+  // 5. BIO (SHOWN ONLY WHEN SET — ZERO CLUTTER)
   // ─────────────────────────────────────────────────────────────
   Widget _buildBioBento() {
     final bio = _user?.bio;
     final hasBio = bio != null && bio.trim().isNotEmpty;
+    if (!hasBio) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Section header — no "Edit" / "+ Add" link
           Text(
-            'D.R.E.A.M. VISION & BIO',
-            style: AppColors.geistBold(11).copyWith(
-              color: AppColors.textMuted,
-              letterSpacing: 1.5,
+            'Bio',
+            style: AppColors.geistMedium(12).copyWith(
+              color: const Color(0xFF7B91A8),
             ),
           ),
           const SizedBox(height: 10),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF0D1527),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0x1FFFFFFF)),
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
             ),
-            child: hasBio
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '\u201C',
-                        style: AppColors.soraBold(28).copyWith(
-                          color: AppColors.cyan.withOpacity(0.6),
-                          height: 0.8,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          bio,
-                          style: AppColors.geistMedium(13).copyWith(
-                            color: AppColors.textSecondary,
-                            height: 1.6,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      Icon(Icons.edit_note_rounded, color: AppColors.textMuted.withOpacity(0.4), size: 18),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Add your D.R.E.A.M. vision in Settings → Edit Profile',
-                          style: AppColors.geistMedium(12).copyWith(
-                            color: AppColors.textMuted,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+            child: Text(
+              bio,
+              style: AppColors.geistMedium(13).copyWith(
+                color: const Color(0xFFCBD5E1),
+                height: 1.55,
+              ),
+            ),
           ),
         ],
       ),
@@ -1271,30 +1103,25 @@ class ProfileScreenState extends State<ProfileScreen>
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 6. LOGOUT
+  // 6. QUIET LOG OUT ACTION
   // ─────────────────────────────────────────────────────────────
   Widget _buildLogout() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: _showLogoutConfirmation,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 15),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D1527),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.error.withOpacity(0.25)),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.logout_rounded, color: AppColors.error.withOpacity(0.9), size: 18),
+              const Icon(Icons.logout_rounded, color: Color(0xFFF87171), size: 18),
               const SizedBox(width: 8),
               Text(
                 'Log Out',
                 style: AppColors.geistBold(14).copyWith(
-                  color: AppColors.error.withOpacity(0.9),
+                  color: const Color(0xFFF87171),
                 ),
               ),
             ],

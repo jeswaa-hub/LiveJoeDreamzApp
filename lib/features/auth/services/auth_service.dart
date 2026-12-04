@@ -5,6 +5,7 @@ import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dream_community_app/core/services/fcm_service.dart';
+import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 
 class AuthResult {
   final UserModel? user;
@@ -86,6 +87,7 @@ class AuthService {
       await prefs.setString('user_data', jsonEncode(data['user']));
       await prefs.setBool('has_journal_access', user.hasJournalAccess);
       DioClient.setToken(token);
+      PendingApprovalSyncService.instance.resumeHeartbeat();
 
       // Register device FCM token with backend in background
       FcmService.instance.registerTokenWithBackend();
@@ -113,8 +115,13 @@ class AuthService {
     }
   }
 
-  /// Logout — call Laravel API then clear local storage.
+  /// Logout — stop background polls, call Laravel API, then clear local storage.
   Future<void> logout() async {
+    // 1. Suppress 401 Session Expired redirects & stop background pollers immediately
+    DioClient.beginLogout();
+    PendingApprovalSyncService.instance.pauseHeartbeat();
+    PendingApprovalSyncService.instance.stopPolling();
+
     try {
       await FcmService.instance.revokeToken();
     } catch (_) {
@@ -223,6 +230,9 @@ class AuthService {
 
   /// Permanently delete the logged-in user's account (Apple Guideline 5.1.1(v)).
   Future<String?> deleteAccount({required String password}) async {
+    DioClient.beginLogout();
+    PendingApprovalSyncService.instance.pauseHeartbeat();
+    PendingApprovalSyncService.instance.stopPolling();
     try {
       await _dio.post(ApiEndpoints.deleteAccount, data: {
         'password': password,
@@ -232,8 +242,12 @@ class AuthService {
       await clearAuth();
       return null;
     } on DioException catch (e) {
+      DioClient.endLogout();
+      PendingApprovalSyncService.instance.resumeHeartbeat();
       return e.response?.data?['message'] ?? 'Failed to delete account. Please check your password.';
     } catch (e) {
+      DioClient.endLogout();
+      PendingApprovalSyncService.instance.resumeHeartbeat();
       return 'Could not delete account right now. Please try again.';
     }
   }

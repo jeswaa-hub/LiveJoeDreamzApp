@@ -30,6 +30,9 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
 
   DateTime _selectedDate = DateTime.now();
   bool _isSaving = false;
+  bool _saveSuccess = false;
+  double _uploadProgress = 0.0;
+  String? _pickingFieldKey;
 
   final List<PickedMediaFile> _pickedMediaList = [];
   final List<int> _deleteMediaIds = [];
@@ -60,11 +63,13 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
     super.dispose();
   }
 
-  Future<void> _pickMediaFromGallery() async {
+  Future<void> _pickMediaFromGallery(String fieldKey) async {
     try {
       final picker = ImagePicker();
       final List<XFile> mediaFiles = await picker.pickMultipleMedia(imageQuality: 85);
       if (mediaFiles.isNotEmpty) {
+        if (mounted) setState(() => _pickingFieldKey = fieldKey);
+        int addedCount = 0;
         for (final file in mediaFiles) {
           final bytes = await file.readAsBytes();
           final ext = file.name.toLowerCase();
@@ -74,55 +79,27 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
               ext.endsWith('.webm') ||
               ext.endsWith('.mkv') ||
               file.mimeType?.contains('video') == true;
+          if (!mounted) return;
           setState(() {
             _pickedMediaList.add(PickedMediaFile(
               bytes: bytes,
               fileName: file.name,
               isVideo: isVideo,
+              fieldName: fieldKey,
             ));
           });
+          addedCount++;
+        }
+        if (mounted) {
+          setState(() => _pickingFieldKey = null);
+          DreamToast.success(context, addedCount == 1 ? 'Media attached' : '$addedCount files attached');
         }
       }
     } catch (e) {
-      if (mounted) DreamToast.error(context, 'Failed to pick media');
-    }
-  }
-
-  Future<void> _recordVideo() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? video = await picker.pickVideo(source: ImageSource.camera);
-      if (video != null) {
-        final bytes = await video.readAsBytes();
-        setState(() {
-          _pickedMediaList.add(PickedMediaFile(
-            bytes: bytes,
-            fileName: video.name,
-            isVideo: true,
-          ));
-        });
+      if (mounted) {
+        setState(() => _pickingFieldKey = null);
+        DreamToast.error(context, 'Failed to pick media');
       }
-    } catch (e) {
-      if (mounted) DreamToast.error(context, 'Failed to record video');
-    }
-  }
-
-  Future<void> _takePhoto() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? photo = await picker.pickImage(source: ImageSource.camera, imageQuality: 85);
-      if (photo != null) {
-        final bytes = await photo.readAsBytes();
-        setState(() {
-          _pickedMediaList.add(PickedMediaFile(
-            bytes: bytes,
-            fileName: photo.name,
-            isVideo: false,
-          ));
-        });
-      }
-    } catch (e) {
-      if (mounted) DreamToast.error(context, 'Failed to take photo');
     }
   }
 
@@ -157,10 +134,22 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
       return;
     }
 
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _saveSuccess = false;
+      _uploadProgress = 0.0;
+    });
 
     final dateStr =
         '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+
+    void handleProgress(int sent, int total) {
+      if (total > 0 && mounted) {
+        setState(() {
+          _uploadProgress = (sent / total).clamp(0.0, 1.0);
+        });
+      }
+    }
 
     final isEditing = widget.entry != null;
     final result = isEditing
@@ -175,6 +164,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
             mindset: _mindsetCtrl.text.trim().isNotEmpty ? _mindsetCtrl.text.trim() : null,
             mediaFiles: _pickedMediaList,
             deleteMediaIds: _deleteMediaIds,
+            onSendProgress: handleProgress,
           )
         : await JournalEntryService().createEntry(
             entryDate: dateStr,
@@ -185,16 +175,26 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
             amigos: _amigosCtrl.text.trim().isNotEmpty ? _amigosCtrl.text.trim() : null,
             mindset: _mindsetCtrl.text.trim().isNotEmpty ? _mindsetCtrl.text.trim() : null,
             mediaFiles: _pickedMediaList,
+            onSendProgress: handleProgress,
           );
 
     if (!mounted) return;
-    setState(() => _isSaving = false);
 
     if (result != null) {
-      DreamToast.success(context, isEditing ? 'Journal Entry Updated! ✨' : 'Journal Entry Saved! ✨');
+      setState(() {
+        _isSaving = false;
+        _saveSuccess = true;
+        _uploadProgress = 1.0;
+      });
+      DreamToast.success(context, isEditing ? 'Journal Entry Updated!' : 'Journal Entry Saved!');
       widget.onSaved();
-      Navigator.pop(context);
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (mounted) Navigator.pop(context);
     } else {
+      setState(() {
+        _isSaving = false;
+        _uploadProgress = 0.0;
+      });
       DreamToast.error(context, 'Failed to save entry. Please try again.');
     }
   }
@@ -325,8 +325,9 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      // Exact Prompts & Questions from Reference Image
+                      // Exact Prompts & Questions with Per-Letter Photo & Video Uploads (Web Parity)
                       _buildPaperPromptBox(
+                        fieldKey: 'dream',
                         letter: 'D',
                         title: 'DREAM',
                         question: 'WHAT IS MY DREAM?',
@@ -335,6 +336,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                         badgeColor: const Color(0xFFFEF08A),
                       ),
                       _buildPaperPromptBox(
+                        fieldKey: 'destination',
                         letter: 'D',
                         title: 'DESTINATION',
                         question: 'WHAT DID I DO TODAY THAT MOVED ME CLOSER TO MY DESTINATION?',
@@ -343,6 +345,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                         badgeColor: const Color(0xFFFEF08A),
                       ),
                       _buildPaperPromptBox(
+                        fieldKey: 'reason',
                         letter: 'R',
                         title: 'REASON',
                         question: "WHAT REMINDED ME OF THE REASON WHY I'M DOING THIS?",
@@ -351,6 +354,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                         badgeColor: const Color(0xFFFCE7F3),
                       ),
                       _buildPaperPromptBox(
+                        fieldKey: 'energy',
                         letter: 'E',
                         title: 'ENERGY',
                         question: 'WHAT DID I DO TO CONTRIBUTE TO MY ENERGY TODAY?',
@@ -359,6 +363,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                         badgeColor: const Color(0xFFCFFAFE),
                       ),
                       _buildPaperPromptBox(
+                        fieldKey: 'amigos',
                         letter: 'A',
                         title: 'AMIGOS',
                         question: 'WHO WERE THE AMIGOS I ASSOCIATED WITH TODAY?',
@@ -367,6 +372,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                         badgeColor: const Color(0xFFFEF08A),
                       ),
                       _buildPaperPromptBox(
+                        fieldKey: 'mindset',
                         letter: 'M',
                         title: 'MINDSET',
                         question: 'WHAT DID I DO TO IMPROVE MY MINDSET TODAY?',
@@ -375,49 +381,95 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                         badgeColor: const Color(0xFFDBEAFE),
                       ),
 
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
 
-                      // Unlimited Media Attachment Section (Photos & Videos)
-                      _buildMediaAttachmentSection(),
-
-                      const SizedBox(height: 20),
-
-                      // Save / Update Button inside Paper Page
+                      // Save / Update Button with Live Upload Progress & Success State
                       GestureDetector(
-                        onTap: _isSaving ? null : _saveEntry,
-                        child: Container(
+                        onTap: (_isSaving || _saveSuccess) ? null : _saveEntry,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
                           width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF070B19), Color(0xFF140D2B)],
-                            ),
+                            color: _saveSuccess ? const Color(0xFF16A34A) : null,
+                            gradient: _saveSuccess
+                                ? null
+                                : const LinearGradient(
+                                    colors: [Color(0xFF070B19), Color(0xFF140D2B)],
+                                  ),
                             borderRadius: BorderRadius.circular(16),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.2),
+                                color: (_saveSuccess ? const Color(0xFF16A34A) : Colors.black)
+                                    .withValues(alpha: 0.22),
                                 blurRadius: 10,
                                 offset: const Offset(0, 4),
                               ),
                             ],
                           ),
-                          child: Center(
-                            child: _isSaving
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: AppColors.cyan,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_saveSuccess)
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      isEditing ? 'UPDATED SUCCESSFULLY' : 'SAVED SUCCESSFULLY',
+                                      style: AppColors.soraBold(13).copyWith(
+                                        color: Colors.white,
+                                        letterSpacing: 0.8,
+                                      ),
                                     ),
-                                  )
-                                : Text(
-                                    isEditing ? 'UPDATE JOURNAL ENTRY ✨' : 'SAVE JOURNAL ENTRY ✨',
-                                    style: AppColors.soraBold(13).copyWith(
-                                      color: Colors.white,
-                                      letterSpacing: 0.8,
+                                  ],
+                                )
+                              else if (_isSaving) ...[
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: AppColors.cyan,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      _pickedMediaList.isNotEmpty
+                                          ? 'UPLOADING MEDIA... ${(_uploadProgress * 100).round()}%'
+                                          : (isEditing ? 'UPDATING ENTRY...' : 'SAVING ENTRY...'),
+                                      style: AppColors.soraBold(12).copyWith(
+                                        color: Colors.white,
+                                        letterSpacing: 0.6,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (_pickedMediaList.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: _uploadProgress > 0 ? _uploadProgress : null,
+                                      minHeight: 4,
+                                      backgroundColor: Colors.white.withValues(alpha: 0.15),
+                                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.cyan),
                                     ),
                                   ),
+                                ],
+                              ] else
+                                Text(
+                                  isEditing ? 'SAVE' : 'SAVE JOURNAL ENTRY',
+                                  style: AppColors.soraBold(13).copyWith(
+                                    color: Colors.white,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -432,8 +484,9 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
     );
   }
 
-  /// Ruled Notebook Paper Prompt Box matching Reference Image
+  /// Ruled Notebook Paper Prompt Box with Per-Letter Photo & Video Uploads (Add & Edit Modal)
   Widget _buildPaperPromptBox({
+    required String fieldKey,
     required String letter,
     required String title,
     required String question,
@@ -441,16 +494,23 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
     required Color accentColor,
     required Color badgeColor,
   }) {
+    final existingForField = widget.entry?.media
+            .where((m) => m.fieldName == fieldKey && !_deleteMediaIds.contains(m.id))
+            .toList() ??
+        [];
+    final pickedForField = _pickedMediaList.where((m) => m.fieldName == fieldKey).toList();
+    final totalCount = existingForField.length + pickedForField.length;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: accentColor.withOpacity(0.6), width: 1.5),
+        border: Border.all(color: accentColor.withValues(alpha: 0.6), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: accentColor.withOpacity(0.08),
+            color: accentColor.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -469,7 +529,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                 decoration: BoxDecoration(
                   color: badgeColor,
                   borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: accentColor.withOpacity(0.5)),
+                  border: Border.all(color: accentColor.withValues(alpha: 0.5)),
                 ),
                 child: Center(
                   child: Text(
@@ -505,7 +565,6 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
           // Ruled Notebook Paper Writing Area with Horizontal Lines
           Stack(
             children: [
-              // Notebook Horizontal Ruled Lines Background
               Positioned.fill(
                 child: CustomPaint(
                   painter: NotebookLinesPainter(
@@ -514,8 +573,6 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                   ),
                 ),
               ),
-
-              // Transparent TextField sitting perfectly on paper lines
               Material(
                 type: MaterialType.transparency,
                 child: TextField(
@@ -524,7 +581,7 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
                   minLines: 2,
                   style: AppColors.hankenMedium(13).copyWith(
                     color: const Color(0xFF0F172A),
-                    height: 1.85, // Aligns text cleanly with 24px notebook lines
+                    height: 1.85,
                   ),
                   decoration: InputDecoration(
                     hintText: 'Write here...',
@@ -539,223 +596,211 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
               ),
             ],
           ),
+
+          const SizedBox(height: 10),
+          Divider(height: 1, color: accentColor.withValues(alpha: 0.18)),
+          const SizedBox(height: 8),
+
+          // Per-Letter Gallery Upload Bar (Full Photos & Videos Access)
+          Row(
+            children: [
+              _buildPerLetterMediaBtn(
+                icon: Icons.photo_library_outlined,
+                label: 'Gallery (Photos & Videos)',
+                accentColor: accentColor,
+                onTap: _pickingFieldKey == fieldKey ? () {} : () => _pickMediaFromGallery(fieldKey),
+              ),
+              const Spacer(),
+              if (_pickingFieldKey == fieldKey)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: accentColor,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Loading...',
+                      style: AppColors.geistBold(10).copyWith(color: accentColor),
+                    ),
+                  ],
+                )
+              else if (totalCount > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: badgeColor,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.check_circle_rounded, size: 11, color: Color(0xFF16A34A)),
+                      const SizedBox(width: 3),
+                      Text(
+                        '$totalCount',
+                        style: AppColors.geistBold(10).copyWith(color: accentColor),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+
+          // Per-Letter Media Preview Strip (Existing + Newly Picked)
+          if (totalCount > 0) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 68,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ...existingForField.map((media) {
+                    final isVideo = media.fileType == 'video';
+                    return Container(
+                      width: 68,
+                      height: 68,
+                      margin: const EdgeInsets.only(right: 8),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              width: 68,
+                              height: 68,
+                              color: const Color(0xFF0F172A),
+                              child: isVideo
+                                  ? const Center(
+                                      child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 28),
+                                    )
+                                  : Image.network(
+                                      media.fileUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => const Icon(
+                                        Icons.broken_image_outlined,
+                                        color: Colors.white54,
+                                        size: 22,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 3,
+                            right: 3,
+                            child: GestureDetector(
+                              onTap: () => setState(() => _deleteMediaIds.add(media.id)),
+                              child: Container(
+                                padding: const EdgeInsets.all(2.5),
+                                decoration: const BoxDecoration(
+                                  color: Colors.red,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close_rounded, size: 11, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  ...pickedForField.map((item) {
+                    return Container(
+                      width: 68,
+                      height: 68,
+                      margin: const EdgeInsets.only(right: 8),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              width: 68,
+                              height: 68,
+                              color: const Color(0xFF0F172A),
+                              child: item.isVideo
+                                  ? Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(Icons.videocam_rounded, color: AppColors.cyan, size: 22),
+                                        const SizedBox(height: 2),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                                          child: Text(
+                                            'VIDEO',
+                                            style: AppColors.geistBold(8).copyWith(color: Colors.white70),
+                                            maxLines: 1,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Image.memory(
+                                      Uint8List.fromList(item.bytes),
+                                      fit: BoxFit.cover,
+                                    ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 3,
+                            right: 3,
+                            child: GestureDetector(
+                              onTap: () => setState(() => _pickedMediaList.remove(item)),
+                              child: Container(
+                                padding: const EdgeInsets.all(2.5),
+                                decoration: const BoxDecoration(
+                                  color: Colors.red,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close_rounded, size: 11, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildMediaAttachmentSection() {
-    final existingMedia = widget.entry?.media.where((m) => !_deleteMediaIds.contains(m.id)).toList() ?? [];
-    final totalCount = existingMedia.length + _pickedMediaList.length;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildPerLetterMediaBtn({
+    required IconData icon,
+    required String label,
+    required Color accentColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: accentColor.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
+            Icon(icon, size: 13, color: accentColor),
+            const SizedBox(width: 4),
             Text(
-              'UNLIMITED MEDIA ATTACHMENTS',
-              style: AppColors.geistBold(11).copyWith(color: const Color(0xFF475569), letterSpacing: 0.8),
-            ),
-            if (totalCount > 0)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.cyan.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.cyan.withOpacity(0.3)),
-                ),
-                child: Text(
-                  '$totalCount file${totalCount > 1 ? 's' : ''}',
-                  style: AppColors.geistBold(10).copyWith(color: AppColors.cyan),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: _pickMediaFromGallery,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.photo_library_rounded, color: AppColors.cyan, size: 18),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Photos & Videos',
-                        style: AppColors.geistBold(11).copyWith(color: const Color(0xFF0F172A)),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _recordVideo,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.videocam_rounded, color: Color(0xFFEC4899), size: 18),
-                    SizedBox(width: 4),
-                    Text('Record', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _takePhoto,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: const Icon(Icons.camera_alt_rounded, color: Color(0xFFEAB308), size: 18),
-              ),
+              label,
+              style: AppColors.geistBold(10).copyWith(color: const Color(0xFF334155)),
             ),
           ],
         ),
-
-        // Display existing DB media items
-        if (existingMedia.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: existingMedia.map((m) {
-              final isVideo = m.fileType == 'video';
-              return Stack(
-                children: [
-                  Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.cyan.withOpacity(0.4)),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: isVideo
-                        ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.play_circle_fill_rounded, color: AppColors.cyan, size: 28),
-                              const SizedBox(height: 4),
-                              Text('VIDEO', style: AppColors.geistBold(9).copyWith(color: Colors.white)),
-                            ],
-                          )
-                        : Image.network(
-                            m.fileUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.image_rounded, color: Colors.white54),
-                          ),
-                  ),
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _deleteMediaIds.add(m.id);
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }).toList(),
-          ),
-        ],
-
-        // Display newly picked media items
-        if (_pickedMediaList.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _pickedMediaList.asMap().entries.map((entry) {
-              final idx = entry.key;
-              final item = entry.value;
-              return Stack(
-                children: [
-                  Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: item.isVideo ? const Color(0xFFEC4899) : AppColors.cyan),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: item.isVideo
-                        ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.movie_rounded, color: Color(0xFFEC4899), size: 26),
-                              const SizedBox(height: 4),
-                              Text('NEW VIDEO', style: AppColors.geistBold(8).copyWith(color: Colors.white)),
-                            ],
-                          )
-                        : Image.memory(
-                            Uint8List.fromList(item.bytes),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.image_rounded, color: Colors.white54),
-                          ),
-                  ),
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _pickedMediaList.removeAt(idx);
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }).toList(),
-          ),
-        ],
-      ],
+      ),
     );
   }
+
 }
 
 /// CustomPainter for Painting Physical Notebook Horizontal Ruled Paper Lines

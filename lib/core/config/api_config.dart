@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 class ApiConfig {
   static const String _prodBaseUrl = 'https://api.joedreamz.com/api';
 
-  // Temporary switch to test directly against live production API in debug mode
+  // Switch to connect directly to live production API in debug mode
   static const bool _useProductionInDebug = false;
 
   // Overridable via: flutter run --dart-define=API_BASE_URL=http://192.168.100.3:8001/api

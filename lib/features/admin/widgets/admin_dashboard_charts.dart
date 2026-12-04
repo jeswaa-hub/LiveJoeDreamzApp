@@ -52,8 +52,8 @@ class _AdminDashboardChartsState extends State<AdminDashboardCharts> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: const Color(0xFF0A1929),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.cyan.withValues(alpha: 0.25)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -65,10 +65,9 @@ class _AdminDashboardChartsState extends State<AdminDashboardCharts> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'REVENUE TREND',
-                            style: AppColors.geistBold(10).copyWith(
-                              color: AppColors.cyan,
-                              letterSpacing: 1.1,
+                            'Revenue',
+                            style: AppColors.geistMedium(12).copyWith(
+                              color: const Color(0xFF7B91A8),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -76,8 +75,8 @@ class _AdminDashboardChartsState extends State<AdminDashboardCharts> {
                             '${_formatCompactCurrency(periodSum * anim)} ${_revRange == "7d" ? "last 7 days" : "last 6 months"}',
                             style: GoogleFonts.sora(
                               fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFFF4F7FA),
                             ),
                           ),
                         ],
@@ -86,9 +85,9 @@ class _AdminDashboardChartsState extends State<AdminDashboardCharts> {
                     Container(
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF040A12),
+                        color: const Color(0xFF051424),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -179,8 +178,8 @@ class _AdminDashboardChartsState extends State<AdminDashboardCharts> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: const Color(0xFF0A1929),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -188,16 +187,15 @@ class _AdminDashboardChartsState extends State<AdminDashboardCharts> {
                   Row(
                     children: [
                       Text(
-                        'NEW SIGNUPS (7 DAYS)',
-                        style: AppColors.geistBold(10).copyWith(
-                          color: const Color(0xFFF59E0B),
-                          letterSpacing: 1.1,
+                        'New signups · 7d',
+                        style: AppColors.geistMedium(12).copyWith(
+                          color: const Color(0xFF7B91A8),
                         ),
                       ),
                       const Spacer(),
                       Text(
                         '+${(signupSum * anim).round()} joined',
-                        style: AppColors.soraBold(12).copyWith(color: Colors.white),
+                        style: AppColors.soraBold(12).copyWith(color: const Color(0xFFF4F7FA)),
                       ),
                     ],
                   ),

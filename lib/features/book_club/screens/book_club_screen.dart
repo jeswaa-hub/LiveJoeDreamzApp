@@ -13,6 +13,7 @@ import 'package:dream_community_app/shared/widgets/tier_lock_modal.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
 import 'package:dream_community_app/shared/widgets/space_background.dart';
+import 'package:dream_community_app/shared/widgets/skeleton.dart';
 
 class BookClubScreen extends StatefulWidget {
   final int? initialBookId;
@@ -240,8 +241,8 @@ class BookClubScreenState extends State<BookClubScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Container(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+        builder: (modalCtx, setModalState) => Container(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(modalCtx).viewInsets.bottom + 24),
           decoration: BoxDecoration(
             color: const Color(0xFF0C1626),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -273,7 +274,7 @@ class BookClubScreenState extends State<BookClubScreen> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.pop(modalCtx),
                   ),
                 ],
               ),
@@ -310,20 +311,21 @@ class BookClubScreenState extends State<BookClubScreen> {
                         if (content.isEmpty) return;
                         setModalState(() => isSaving = true);
                         final note = await _service.saveNote(_selectedBook!.id, content);
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                          if (note != null) {
-                            DreamToast.success(context, 'Note saved successfully!');
-                            if (_selectedBook != null) {
-                              setState(() {
-                                final currentNotes = _selectedBook!.userNotes.where((item) => item.id != note.id).toList();
-                                _selectedBook = _selectedBook!.copyWith(userNotes: [note, ...currentNotes]);
-                              });
-                            }
-                            _loadBooks();
-                          } else {
-                            DreamToast.error(context, 'Failed to save note');
+                        if (modalCtx.mounted) {
+                          Navigator.pop(modalCtx);
+                        }
+                        if (!mounted) return;
+                        if (note != null) {
+                          DreamToast.success(context, 'Note saved successfully!');
+                          if (_selectedBook != null) {
+                            setState(() {
+                              final currentNotes = _selectedBook!.userNotes.where((item) => item.id != note.id).toList();
+                              _selectedBook = _selectedBook!.copyWith(userNotes: [note, ...currentNotes]);
+                            });
                           }
+                          _loadBooks();
+                        } else {
+                          DreamToast.error(context, 'Failed to save note');
                         }
                       },
                 child: Container(
@@ -360,6 +362,137 @@ class BookClubScreenState extends State<BookClubScreen> {
     );
   }
 
+  Widget _buildBookClubSkeleton() {
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header bar skeleton
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonBox(width: 170, height: 22, borderRadius: 6),
+                  SizedBox(height: 6),
+                  SkeletonBox(width: 110, height: 12, borderRadius: 4),
+                ],
+              ),
+              SkeletonBox(width: 40, height: 40, borderRadius: 12),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // 5-Pillar D.R.E.A.M Ribbon Skeleton
+          Row(
+            children: List.generate(
+              5,
+              (i) => Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: i < 4 ? 8 : 0),
+                  child: const SkeletonBox(width: double.infinity, height: 42, borderRadius: 12),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // Hero Book Showcase Card Skeleton
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 112, height: 164, borderRadius: 12),
+                SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonBox(width: 82, height: 20, borderRadius: 6),
+                      SizedBox(height: 10),
+                      SkeletonBox(width: double.infinity, height: 18, borderRadius: 6),
+                      SizedBox(height: 6),
+                      SkeletonBox(width: 120, height: 14, borderRadius: 4),
+                      SizedBox(height: 14),
+                      Row(
+                        children: [
+                          SkeletonBox(width: 64, height: 14, borderRadius: 4),
+                          SizedBox(width: 10),
+                          SkeletonBox(width: 52, height: 14, borderRadius: 4),
+                        ],
+                      ),
+                      SizedBox(height: 18),
+                      SkeletonBox(width: double.infinity, height: 40, borderRadius: 10),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Book Summary Card Skeleton
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: 130, height: 14, borderRadius: 4),
+                SizedBox(height: 12),
+                SkeletonBox(width: double.infinity, height: 12, borderRadius: 4),
+                SizedBox(height: 8),
+                SkeletonBox(width: double.infinity, height: 12, borderRadius: 4),
+                SizedBox(height: 8),
+                SkeletonBox(width: double.infinity, height: 12, borderRadius: 4),
+                SizedBox(height: 8),
+                SkeletonBox(width: 180, height: 12, borderRadius: 4),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Reading Notes Card Skeleton
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1929),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    SkeletonBox(width: 140, height: 14, borderRadius: 4),
+                    SkeletonBox(width: 78, height: 28, borderRadius: 8),
+                  ],
+                ),
+                SizedBox(height: 14),
+                SkeletonBox(width: double.infinity, height: 54, borderRadius: 10),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -367,7 +500,7 @@ class BookClubScreenState extends State<BookClubScreen> {
       body: SpaceBackground(
         child: SafeArea(
           child: _isLoading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.cyan))
+              ? _buildBookClubSkeleton()
               : CustomScrollView(
                   physics: const BouncingScrollPhysics(),
                   slivers: [

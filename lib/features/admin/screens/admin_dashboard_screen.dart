@@ -69,6 +69,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _loadDashboardData() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -142,13 +143,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => Container(
-        height: MediaQuery.of(context).size.height * 0.85,
-        decoration: const BoxDecoration(
-          color: Color(0xFF051424),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      builder: (modalCtx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) => Container(
+          height: MediaQuery.of(context).size.height * 0.85,
+          decoration: const BoxDecoration(
+            color: Color(0xFF051424),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: _buildApprovalsView(isSuper, setModalState),
         ),
-        child: _buildApprovalsView(isSuper),
       ),
     );
   }
@@ -334,10 +337,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            // 1. Sleek, Left-Aligned Header with Profile Avatar Button
+            // 1. Minimalist Left-Aligned Header with Profile Avatar Button
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
                 child: Row(
                   children: [
                     Expanded(
@@ -346,19 +349,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            isSuper ? 'SUPER ADMIN' : 'ADMIN CONSOLE',
-                            style: AppColors.soraBold(17).copyWith(
-                              letterSpacing: 0.8,
-                              color: isSuper ? const Color(0xFFF59E0B) : AppColors.cyan,
+                            isSuper ? 'Super Admin' : 'Admin',
+                            style: AppColors.soraBold(22).copyWith(
+                              color: const Color(0xFFF4F7FA),
+                              letterSpacing: -0.2,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
                             _data?.user.name.isNotEmpty == true
                                 ? 'Welcome back, ${_data!.user.name}'
-                                : 'Executive Operations Console',
-                            style: AppColors.geistRegular(12).copyWith(
-                              color: Colors.white.withValues(alpha: 0.55),
+                                : 'Operations overview',
+                            style: AppColors.geistMedium(12).copyWith(
+                              color: const Color(0xFF7B91A8),
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -367,7 +370,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // Profile Image Button -> Navigates to Profile Screen
+                    // Clean Profile Avatar Button
                     GestureDetector(
                       onTap: () {
                         Navigator.of(context).push(
@@ -375,28 +378,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             builder: (_) => const ProfileScreen(showBackButton: true),
                           ),
                         ).then((_) {
+                          if (!mounted) return;
                           _loadCurrentUser();
                           _loadDashboardData();
                         });
                       },
                       behavior: HitTestBehavior.opaque,
                       child: Container(
-                        width: 44,
-                        height: 44,
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: const Color(0xFF0D172A),
+                          color: const Color(0xFF0A1929),
                           border: Border.all(
-                            color: (isSuper ? const Color(0xFFF59E0B) : AppColors.cyan).withValues(alpha: 0.6),
-                            width: 1.8,
+                            color: Colors.white.withValues(alpha: 0.12),
+                            width: 1.0,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: (isSuper ? const Color(0xFFF59E0B) : AppColors.cyan).withValues(alpha: 0.25),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
                         ),
                         child: ClipOval(
                           child: _buildHeaderProfileAvatar(isSuper),
@@ -443,10 +440,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               )
             else if (_data != null) ...[
-              // 2. Executive 2x2 Bento KPI Grid (Pure need-to-know platform vital signs)
+              // 2. Minimalist 2x2 KPI Grid
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -454,10 +451,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         children: [
                           Expanded(
                             child: _buildCleanKpiCard(
-                              title: 'TOTAL USERS',
+                              title: 'Total Users',
                               value: '${_data!.kpi.totalUsers}',
                               numericValue: _data!.kpi.totalUsers.toDouble(),
-                              subtitle: '${_data!.kpi.adminCount} Staff • ${_data!.kpi.guestCount} Guests',
+                              subtitle: '${_data!.kpi.adminCount} staff · ${_data!.kpi.guestCount} guests',
                               icon: Icons.people_alt_outlined,
                               accentColor: AppColors.cyan,
                             ),
@@ -465,11 +462,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: _buildCleanKpiCard(
-                              title: 'REVENUE',
+                              title: 'Revenue',
                               value: _formatCurrency(_data!.kpi.totalRevenue),
                               numericValue: _data!.kpi.totalRevenue,
                               isCurrency: true,
-                              subtitle: 'Merch + Tier passes',
+                              subtitle: 'Merch & tier passes',
                               icon: Icons.monetization_on_outlined,
                               accentColor: const Color(0xFF22C55E),
                             ),
@@ -486,14 +483,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   : null,
                               behavior: HitTestBehavior.opaque,
                               child: _buildCleanKpiCard(
-                                title: 'PENDING ITEMS',
+                                title: 'Pending',
                                 value: '${_data!.kpi.pendingApprovalsCount}',
                                 numericValue: _data!.kpi.pendingApprovalsCount.toDouble(),
-                                subtitle: '${_data!.kpi.pendingTiersCount} Passes • ${_data!.kpi.pendingOrdersCount} Orders',
+                                subtitle: '${_data!.kpi.pendingTiersCount} passes · ${_data!.kpi.pendingOrdersCount} orders',
                                 icon: Icons.pending_actions_rounded,
                                 accentColor: _data!.kpi.pendingApprovalsCount > 0
-                                    ? const Color(0xFFF59E0B)
-                                    : Colors.white54,
+                                    ? const Color(0xFFF5C451)
+                                    : const Color(0xFF7B91A8),
                                 isInteractive: _hasPerm('tier_management') || _hasPerm('orders'),
                               ),
                             ),
@@ -504,7 +501,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               onTap: () => _switchToTabKey(_AdminTabKey.tracker),
                               behavior: HitTestBehavior.opaque,
                               child: _buildCleanKpiCard(
-                                title: 'STAFF ON CLOCK',
+                                title: 'On Clock',
                                 value: '${_data!.kpi.activeStaffCount}',
                                 numericValue: _data!.kpi.activeStaffCount.toDouble(),
                                 subtitle: _data!.kpi.activeStaffCount > 0
@@ -513,7 +510,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 icon: Icons.timer_outlined,
                                 accentColor: _data!.kpi.activeStaffCount > 0
                                     ? AppColors.cyan
-                                    : Colors.white54,
+                                    : const Color(0xFF7B91A8),
                                 isLivePulsing: _data!.kpi.activeStaffCount > 0,
                                 isInteractive: _visibleTabKeys.contains(_AdminTabKey.tracker),
                               ),
@@ -531,7 +528,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     20,
-                    4,
+                    0,
                     20,
                     _data!.activeStaff.isEmpty ? 88 : 16,
                   ),
@@ -539,50 +536,74 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     children: [
                       if (_data!.kpi.pendingApprovalsCount > 0 &&
                           (_hasPerm('tier_management') || _hasPerm('orders')))
-                        GestureDetector(
-                          onTap: () => _openApprovalsModal(isSuper),
-                          behavior: HitTestBehavior.opaque,
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.35)),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Material(
+                              color: const Color(0xFF0A1929),
+                              child: InkWell(
+                                onTap: () => _openApprovalsModal(isSuper),
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                                    shape: BoxShape.circle,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: const Color(0xFFF5C451).withValues(alpha: 0.28),
+                                    ),
                                   ),
-                                  child: const Icon(Icons.warning_amber_rounded, color: Color(0xFFF59E0B), size: 20),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '${_data!.kpi.pendingApprovalsCount} Items Need Approval',
-                                        style: AppColors.soraBold(13).copyWith(color: const Color(0xFFF59E0B)),
-                                      ),
-                                      Text(
-                                        'Review tier pass upgrades and pending merch orders',
-                                        style: AppColors.geistRegular(11).copyWith(color: Colors.white.withValues(alpha: 0.5)),
-                                      ),
-                                    ],
+                                  child: IntrinsicHeight(
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Container(
+                                          width: 3,
+                                          color: const Color(0xFFF5C451),
+                                        ),
+                                        Expanded(
+                                          child: Padding(
+                                            padding: const EdgeInsets.fromLTRB(13, 13, 14, 13),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        '${_data!.kpi.pendingApprovalsCount} ${_data!.kpi.pendingApprovalsCount == 1 ? 'item needs' : 'items need'} approval',
+                                                        style: AppColors.soraBold(13).copyWith(
+                                                          color: const Color(0xFFF4F7FA),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        'Passes & merch orders',
+                                                        style: AppColors.geistMedium(11).copyWith(
+                                                          color: const Color(0xFF7B91A8),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  color: const Color(0xFFF5C451).withValues(alpha: 0.8),
+                                                  size: 20,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFFF59E0B), size: 14),
-                              ],
+                              ),
                             ),
                           ),
                         ),
 
-                      // Executive Revenue Trend & Signups Charts
+                      // Minimalist Revenue Trend & Signups Charts
                       AdminDashboardCharts(data: _data!),
                     ],
                   ),
@@ -593,7 +614,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               if (_data!.activeStaff.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 90),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -601,22 +622,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'ON DUTY RIGHT NOW',
-                              style: AppColors.soraBold(11).copyWith(
-                                letterSpacing: 1.2,
-                                color: Colors.white.withValues(alpha: 0.6),
+                              'On duty',
+                              style: AppColors.soraBold(14).copyWith(
+                                color: const Color(0xFFF4F7FA),
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF22C55E).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFF22C55E).withValues(alpha: 0.3)),
-                              ),
-                              child: Text(
-                                '${_data!.activeStaff.length} CLOCKED IN',
-                                style: AppColors.geistBold(9).copyWith(color: const Color(0xFF22C55E)),
+                            Text(
+                              '${_data!.activeStaff.length} active',
+                              style: AppColors.geistMedium(12).copyWith(
+                                color: const Color(0xFF7B91A8),
                               ),
                             ),
                           ],
@@ -625,26 +639,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         Column(
                           children: _data!.activeStaff.map((staff) {
                             final isWorking = staff.isWorking;
-                            final statusColor = isWorking ? const Color(0xFF22C55E) : const Color(0xFFF59E0B);
+                            final statusColor = isWorking ? const Color(0xFF22C55E) : const Color(0xFFF5C451);
                             final projColor = TimeTrackingProjectModel.parseColor(staff.projectColor);
                             final elapsed = _formatElapsed(staff.clockInEpoch);
 
                             return Container(
-                              margin: const EdgeInsets.only(bottom: 8),
+                              margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                               decoration: BoxDecoration(
                                 color: const Color(0xFF0A1929),
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: projColor.withValues(alpha: 0.28)),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.06),
+                                ),
                               ),
                               child: Row(
                                 children: [
                                   CircleAvatar(
-                                    radius: 16,
-                                    backgroundColor: statusColor.withValues(alpha: 0.15),
+                                    radius: 17,
+                                    backgroundColor: const Color(0xFF051424),
                                     child: Text(
                                       staff.userName.isNotEmpty ? staff.userName[0].toUpperCase() : 'S',
-                                      style: AppColors.soraBold(12).copyWith(color: statusColor),
+                                      style: AppColors.soraBold(12).copyWith(color: const Color(0xFFF4F7FA)),
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -654,11 +670,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                       children: [
                                         Text(
                                           staff.userName,
-                                          style: AppColors.soraBold(12).copyWith(color: Colors.white),
+                                          style: AppColors.soraBold(13).copyWith(color: const Color(0xFFF4F7FA)),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
-                                        const SizedBox(height: 2),
+                                        const SizedBox(height: 3),
                                         Row(
                                           children: [
                                             Container(
@@ -666,11 +682,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                               height: 6,
                                               decoration: BoxDecoration(color: projColor, shape: BoxShape.circle),
                                             ),
-                                            const SizedBox(width: 5),
+                                            const SizedBox(width: 6),
                                             Flexible(
                                               child: Text(
                                                 staff.projectName,
-                                                style: AppColors.geistBold(10).copyWith(color: projColor),
+                                                style: AppColors.geistMedium(11).copyWith(color: const Color(0xFF7B91A8)),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
@@ -683,21 +699,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: statusColor.withValues(alpha: 0.15),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          staff.status.toUpperCase().replaceAll('_', ' '),
-                                          style: AppColors.geistBold(8).copyWith(color: statusColor),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
                                       Text(
                                         elapsed,
-                                        style: AppColors.geistMedium(11).copyWith(color: Colors.white70),
+                                        style: AppColors.soraBold(12).copyWith(color: const Color(0xFFF4F7FA)),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 5,
+                                            height: 5,
+                                            decoration: BoxDecoration(
+                                              color: statusColor,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            isWorking ? 'Working' : 'On break',
+                                            style: AppColors.geistMedium(10).copyWith(color: const Color(0xFF7B91A8)),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -724,8 +747,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // =========================================================================
   // TAB 2: PENDING APPROVALS & ORDERS
   // =========================================================================
-  Widget _buildApprovalsView(bool isSuper) {
-    final pending = _data?.recentPending ?? [];
+  Widget _buildApprovalsView(bool isSuper, StateSetter setModalState) {
+    final pending = (_data?.recentPending ?? []).where((item) {
+      if (item.type == 'tier_purchase' && !_hasPerm('tier_management')) return false;
+      if (item.type == 'merch_order' && !_hasPerm('orders')) return false;
+      return true;
+    }).toList();
     final filtered = pending.where((item) {
       if (_approvalFilter == 'all') return true;
       return item.type == _approvalFilter;
@@ -734,53 +761,53 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return SafeArea(
       child: RefreshIndicator(
         color: AppColors.cyan,
-        onRefresh: _loadDashboardData,
+        onRefresh: () async {
+          await _loadDashboardData();
+          if (mounted) setModalState(() {});
+        },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 90),
           children: [
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.check_circle_rounded, color: Color(0xFFF59E0B), size: 22),
-                ),
-                const SizedBox(width: 12),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'APPROVALS QUEUE',
-                      style: AppColors.soraBold(16).copyWith(
-                        letterSpacing: 0.8,
-                        color: Colors.white,
+                      'Approvals',
+                      style: AppColors.soraBold(20).copyWith(
+                        color: const Color(0xFFF4F7FA),
+                        letterSpacing: -0.2,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
-                      'Tier passes & merch orders awaiting review',
-                      style: AppColors.geistRegular(11).copyWith(color: Colors.white.withValues(alpha: 0.5)),
+                      '${filtered.length} ${filtered.length == 1 ? 'item' : 'items'} awaiting review',
+                      style: AppColors.geistMedium(12).copyWith(color: const Color(0xFF7B91A8)),
                     ),
                   ],
                 ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, color: Color(0xFF7B91A8), size: 20),
+                ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
             // Filter chips (filtered by permissions)
             Row(
               children: [
                 if (_hasPerm('tier_management') && _hasPerm('orders')) ...[
-                  _buildApprovalFilterChip('All Items', 'all'),
+                  _buildApprovalFilterChip('All', 'all', setModalState),
                   const SizedBox(width: 8),
                 ],
                 if (_hasPerm('tier_management')) ...[
-                  _buildApprovalFilterChip('Passes', 'tier_purchase'),
+                  _buildApprovalFilterChip('Passes', 'tier_purchase', setModalState),
                   const SizedBox(width: 8),
                 ],
-                if (_hasPerm('orders')) _buildApprovalFilterChip('Orders', 'merch_order'),
+                if (_hasPerm('orders')) _buildApprovalFilterChip('Orders', 'merch_order', setModalState),
               ],
             ),
             const SizedBox(height: 16),
@@ -790,22 +817,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
                 decoration: BoxDecoration(
                   color: const Color(0xFF0A1929),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
                 ),
                 child: Center(
                   child: Column(
                     children: [
-                      Icon(Icons.check_circle_outline_rounded, color: AppColors.cyan.withValues(alpha: 0.5), size: 40),
-                      const SizedBox(height: 12),
+                      Icon(Icons.check_circle_outline_rounded, color: AppColors.cyan.withValues(alpha: 0.5), size: 36),
+                      const SizedBox(height: 10),
                       Text(
-                        'All caught up!',
-                        style: AppColors.soraBold(14).copyWith(color: Colors.white),
+                        'All caught up',
+                        style: AppColors.soraBold(14).copyWith(color: const Color(0xFFF4F7FA)),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'No pending approvals in this category.',
-                        style: AppColors.geistRegular(11).copyWith(color: Colors.white.withValues(alpha: 0.4)),
+                        'No pending items in this category.',
+                        style: AppColors.geistMedium(12).copyWith(color: const Color(0xFF52657A)),
                       ),
                     ],
                   ),
@@ -815,61 +842,67 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               Column(
                 children: filtered.map((item) {
                   final isPass = item.isTierPurchase;
-                  final badgeColor = isPass ? AppColors.cyan : const Color(0xFFF59E0B);
+                  final accent = isPass ? AppColors.cyan : const Color(0xFFF5C451);
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0A1929),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: badgeColor.withValues(alpha: 0.25)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0A1929),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                        ),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(width: 3, color: accent),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(13, 14, 14, 14),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            isPass ? 'Tier pass' : 'Merch order',
+                                            style: AppColors.geistBold(11).copyWith(color: accent),
+                                          ),
+                                          const Spacer(),
+                                          Text(
+                                            _formatCurrency(item.amount),
+                                            style: AppColors.soraBold(14).copyWith(color: const Color(0xFFF4F7FA)),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        item.title,
+                                        style: AppColors.soraBold(14).copyWith(color: const Color(0xFFF4F7FA)),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${item.userName} · ${item.userEmail}',
+                                        style: AppColors.geistMedium(11).copyWith(color: const Color(0xFF7B91A8)),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        item.paymentMethod,
+                                        style: AppColors.geistMedium(11).copyWith(color: const Color(0xFF52657A)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                              child: Text(
-                                isPass ? 'TIER PASS' : 'MERCH ORDER',
-                                style: AppColors.geistBold(9).copyWith(color: badgeColor),
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              _formatCurrency(item.amount),
-                              style: AppColors.soraBold(15).copyWith(color: AppColors.cyan),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          item.title,
-                          style: AppColors.soraBold(14).copyWith(color: Colors.white),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${item.userName} (${item.userEmail})',
-                          style: AppColors.geistRegular(11).copyWith(color: Colors.white.withValues(alpha: 0.5)),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Icon(Icons.payment_rounded, size: 12, color: Colors.white.withValues(alpha: 0.4)),
-                            const SizedBox(width: 4),
-                            Text(
-                              item.paymentMethod,
-                              style: AppColors.geistMedium(10).copyWith(color: Colors.white.withValues(alpha: 0.45)),
-                            ),
-                          ],
-                        ),
-                      ],
+                      ),
                     ),
                   );
                 }).toList(),
@@ -880,10 +913,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildApprovalFilterChip(String label, String value) {
+  Widget _buildApprovalFilterChip(String label, String value, StateSetter setModalState) {
     final isSelected = _approvalFilter == value;
     return GestureDetector(
-      onTap: () => setState(() => _approvalFilter = value),
+      onTap: () {
+        if (mounted) setState(() => _approvalFilter = value);
+        setModalState(() {});
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
@@ -902,7 +938,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // =========================================================================
-  // CLEAN 2X2 KPI CARD (NO FLUFF)
+  // MINIMALIST 2X2 KPI CARD (FLAT MATTE, QUIET BORDERS, ZERO GLOW)
   // =========================================================================
   Widget _buildCleanKpiCard({
     required String title,
@@ -917,7 +953,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 550),
       curve: Curves.easeOutCubic,
       builder: (context, anim, _) {
         final displayValue = numericValue != null
@@ -929,20 +965,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return Opacity(
           opacity: anim.clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(0, 10 * (1 - anim)),
+            offset: Offset(0, 6 * (1 - anim)),
             child: Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
                 color: const Color(0xFF0A1929),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: accentColor.withValues(alpha: 0.25), width: 1.0),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  width: 1.0,
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -952,49 +984,49 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     children: [
                       Text(
                         title,
-                        style: AppColors.geistBold(9).copyWith(
-                          color: accentColor,
-                          letterSpacing: 1.1,
+                        style: AppColors.geistMedium(12).copyWith(
+                          color: const Color(0xFF7B91A8),
                         ),
                       ),
                       if (isLivePulsing)
                         Container(
-                          width: 8,
-                          height: 8,
+                          width: 7,
+                          height: 7,
                           decoration: BoxDecoration(
                             color: accentColor,
                             shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: accentColor.withValues(alpha: 0.8),
-                                blurRadius: 6,
-                                spreadRadius: 1.5,
-                              ),
-                            ],
                           ),
                         )
                       else if (isInteractive)
-                        Icon(Icons.arrow_forward_ios_rounded, size: 10, color: accentColor.withValues(alpha: 0.7))
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: Colors.white.withValues(alpha: 0.28),
+                        )
                       else
-                        Icon(icon, size: 15, color: accentColor.withValues(alpha: 0.7)),
+                        Icon(
+                          icon,
+                          size: 15,
+                          color: const Color(0xFF52657A),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     displayValue,
                     style: GoogleFonts.sora(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFF4F7FA),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    style: AppColors.geistRegular(10).copyWith(
-                      color: Colors.white.withValues(alpha: 0.4),
+                    style: AppColors.geistMedium(11).copyWith(
+                      color: const Color(0xFF52657A),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

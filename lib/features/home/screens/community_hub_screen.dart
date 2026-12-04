@@ -136,6 +136,7 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
     // 0. Immediate local pref fallback — set right after purchase
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
       if (prefs.getBool('has_journal_access') == true && !_hasJournalAccess) {
         setState(() => _hasJournalAccess = true);
       }
@@ -199,7 +200,7 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
     // Check Community Lock for Book Club (Index 3) - If not purchased, show modal
     if (index == 3 && !_hasCommunityAccess) {
       if (mounted) {
-        TierLockModal.show(context, featureName: 'D.R.E.A.M. Book Club');
+        TierLockModal.show(context, featureName: 'D.R.E.A.M Book Club');
       }
       return;
     }
@@ -248,15 +249,6 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
                     onProfileTap: () => _onTabTapped(4),
                     onNavigate: (index) => _onTabTapped(index),
                     onNavigateMedia: (mediaTab) {
-                      if (mediaTab != 0 && !_hasCommunityAccess) {
-                        TierLockModal.show(
-                          context,
-                          featureName: mediaTab == 1
-                              ? 'D.R.E.A.M Journal Episodes'
-                              : 'D.R.E.A.M Activities Videos',
-                        );
-                        return;
-                      }
                       _onTabTapped(1);
                       _mediaKey.currentState?.changeTab(mediaTab);
                     },

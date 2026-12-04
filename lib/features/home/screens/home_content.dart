@@ -4,12 +4,14 @@ import 'dart:convert';
 import 'package:dream_community_app/core/config/api_config.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/podcast_model.dart';
+import 'package:dream_community_app/core/models/music_video_model.dart';
 import 'package:dream_community_app/core/models/merch_product_model.dart';
 import 'package:dream_community_app/core/models/activity_model.dart';
 import 'package:dream_community_app/core/models/event_model.dart';
 import 'package:dream_community_app/core/models/journal_model.dart';
 import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dream_community_app/features/podcast/services/podcast_service.dart';
+import 'package:dream_community_app/features/media/services/music_video_service.dart';
 import 'package:dream_community_app/features/merch/services/merch_service.dart';
 import 'package:dream_community_app/features/activities/services/activity_service.dart';
 import 'package:dream_community_app/features/events/services/event_service.dart';
@@ -37,15 +39,17 @@ class HomeContent extends StatefulWidget {
 
 class HomeContentState extends State<HomeContent> {
   List<PodcastModel> _podcasts = [];
-  PodcastModel? _latestPodcast;
+  List<MusicVideoModel> _musicVideos = [];
+  int _featuredPageIndex = 0;
   List<MerchProductModel> _hotPicks = [];
   List<ActivityModel> _activities = [];
   EventModel? _nextEvent;
   List<JournalModel> _journals = [];
   UserModel? _user;
   double? _journalPrice;
-  String _journalName = 'D.R.E.A.M. Journal';
+  String _journalName = 'D.R.E.A.M Journal';
   bool _podcastLoading = true;
+  bool _musicVideoLoading = true;
   bool _merchLoading = true;
   bool _activityLoading = true;
   bool _eventLoading = true;
@@ -129,12 +133,22 @@ class HomeContentState extends State<HomeContent> {
       if (mounted) {
         setState(() {
           _podcasts = podcasts;
-          _latestPodcast = podcasts.isNotEmpty ? podcasts.first : null;
           _podcastLoading = false;
         });
       }
     }).catchError((_) {
       if (mounted) setState(() => _podcastLoading = false);
+    });
+
+    MusicVideoService().getMusicVideos().then((videos) {
+      if (mounted) {
+        setState(() {
+          _musicVideos = videos;
+          _musicVideoLoading = false;
+        });
+      }
+    }).catchError((_) {
+      if (mounted) setState(() => _musicVideoLoading = false);
     });
 
     MerchService().getProducts().then((products) {
@@ -375,7 +389,7 @@ class HomeContentState extends State<HomeContent> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: _passCard(
-                                title: 'Community Tier',
+                                title: 'Community Package',
                                 subtitle: hasCommunityAccess ? 'VIP Member Active' : 'Chat & Full Media',
                                 isUnlocked: hasCommunityAccess,
                                 icon: Icons.group_rounded,
@@ -396,30 +410,14 @@ class HomeContentState extends State<HomeContent> {
                 ),
 
 
-              // Featured Media (Free podcasts for non-community, all media for paid community VIP members)
+              // Featured Media (1 large video per screen: Podcast + Music Video — free for all guests)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
-                  child: _featuredVideosSection(
+                  child: _buildFeaturedVideosSection(
                     (mediaTab) {
-                      if (mediaTab == 0) {
-                        widget.onNavigateMedia?.call(0); // Podcast is 100% Free
-                      } else if (!hasCommunityAccess) {
-                        TierLockModal.show(
-                          context,
-                          featureName: mediaTab == 1 ? 'D.R.E.A.M Journal Episodes' : 'D.R.E.A.M Activities Videos',
-                        );
-                      } else {
-                        widget.onNavigateMedia?.call(mediaTab);
-                      }
+                      widget.onNavigateMedia?.call(mediaTab);
                     },
-                    _podcasts,
-                    _podcastLoading,
-                    _journals,
-                    _journalLoading,
-                    _activities,
-                    _activityLoading,
-                    hasCommunityAccess: hasCommunityAccess,
                   ),
                 ),
               ),
@@ -560,48 +558,34 @@ class HomeContentState extends State<HomeContent> {
     int badgeCount = 0,
   }) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.surface.withOpacity(0.5),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.surfaceBorder),
-            ),
-            child: Icon(icon, color: AppColors.textSecondary, size: 19),
-          ),
-          if (badgeCount > 0)
-            Positioned(
-              top: -4,
-              right: -4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.cyan, Color(0xFF00A3AF)],
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(icon, color: const Color(0xFFF4F7FA), size: 24),
+            if (badgeCount > 0)
+              Positioned(
+                top: -5,
+                right: -6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: AppColors.cyan,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.cyan.withOpacity(0.5),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                alignment: Alignment.center,
-                child: Text(
-                  badgeCount > 99 ? '99+' : '$badgeCount',
-                  style: AppColors.geistBold(9).copyWith(color: const Color(0xFF051424)),
+                  constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                  alignment: Alignment.center,
+                  child: Text(
+                    badgeCount > 99 ? '99+' : '$badgeCount',
+                    style: AppColors.geistBold(9).copyWith(color: const Color(0xFF051424)),
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -613,8 +597,8 @@ class HomeContentState extends State<HomeContent> {
     final hasJournal = _user?.hasJournalAccess ?? false;
 
     final bool hasPaidAccess = hasCommunity || hasJournal;
-    final Color borderColor = hasPaidAccess ? AppColors.cyan : AppColors.surfaceBorder;
-    final double borderWidth = hasPaidAccess ? 1.8 : 1.0;
+    final Color borderColor = hasPaidAccess ? AppColors.cyan : Colors.white.withValues(alpha: 0.14);
+    final double borderWidth = hasPaidAccess ? 1.6 : 1.0;
 
     // Badge icon on right bottom corner
     IconData? badgeIcon;
@@ -633,27 +617,21 @@ class HomeContentState extends State<HomeContent> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              gradient: hasAvatar ? null : const LinearGradient(colors: [Color(0x2600DBE9), Color(0x1AFFABF0)]),
-              borderRadius: BorderRadius.circular(12),
+              shape: BoxShape.circle,
+              color: const Color(0xFF0A1929),
               border: Border.all(color: borderColor, width: borderWidth),
-              boxShadow: hasPaidAccess
-                  ? [
-                      BoxShadow(
-                        color: borderColor.withOpacity(0.3),
-                        blurRadius: 8,
-                        spreadRadius: 0.5,
-                      ),
-                    ]
-                  : null,
             ),
-            clipBehavior: Clip.antiAlias,
-            child: hasAvatar
-                ? Image.network(
-                    _user!.resolvedAvatarUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Center(child: Text(initials, style: AppColors.soraBold(14))),
-                  )
-                : Center(child: Text(initials, style: AppColors.soraBold(14))),
+            child: ClipOval(
+              child: hasAvatar
+                  ? Image.network(
+                      _user!.resolvedAvatarUrl!,
+                      width: 38,
+                      height: 38,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Center(child: Text(initials, style: AppColors.soraBold(13))),
+                    )
+                  : Center(child: Text(initials, style: AppColors.soraBold(13))),
+            ),
           ),
           if (badgeIcon != null)
             Positioned(
@@ -704,90 +682,63 @@ class HomeContentState extends State<HomeContent> {
     );
   }
 
-  static Widget _featuredVideosSection(
+  Widget _buildFeaturedVideosSection(
     void Function(int mediaTab)? onNavigateMedia,
-    List<PodcastModel> podcasts,
-    bool podcastLoading,
-    List<JournalModel> journals,
-    bool journalLoading,
-    List<ActivityModel> activities,
-    bool activityLoading, {
-    required bool hasCommunityAccess,
-  }) {
-    // Build list of featured items
+  ) {
+    // 1 large video per screen: Podcast + Music Video (free for all guests)
     final List<Map<String, dynamic>> items = [];
 
-    if (!podcastLoading && podcasts.isNotEmpty) {
-      final takeCount = hasCommunityAccess ? 2 : 4;
-      for (final podcast in podcasts.take(takeCount)) {
-        items.add({
-          'type': 'podcast',
-          'title': podcast.title,
-          'subtitle': podcast.guestName != null && podcast.guestName!.isNotEmpty
-              ? 'with ${podcast.guestName}'
-              : 'Ep ${podcast.episodeNumber ?? "?"}',
-          'tag': 'D.R.E.A.M. PODCAST',
-          'tagColor': AppColors.cyan,
-          'thumbnail': podcast.thumbnailUrl,
-          'playColor': AppColors.cyan,
-          'onTap': () => onNavigateMedia?.call(0),
-        });
-      }
+    if (!_podcastLoading && _podcasts.isNotEmpty) {
+      final podcast = _podcasts.first;
+      items.add({
+        'type': 'podcast',
+        'title': podcast.title,
+        'subtitle': podcast.guestName != null && podcast.guestName!.isNotEmpty
+            ? 'with ${podcast.guestName}'
+            : (podcast.episodeNumber != null ? 'Ep ${podcast.episodeNumber}' : 'D.R.E.A.M Podcast'),
+        'tag': 'D.R.E.A.M PODCAST',
+        'tagColor': AppColors.cyan,
+        'thumbnail': podcast.thumbnailUrl,
+        'playColor': AppColors.cyan,
+        'onTap': () => onNavigateMedia?.call(1),
+      });
     }
 
-    // ONLY Community Tier members have access to Journal Videos and Activities!
-    if (hasCommunityAccess) {
-      if (!journalLoading) {
-        for (final j in journals.take(1)) {
-          items.add({
-            'type': 'journal',
-            'title': j.title,
-            'subtitle': j.description ?? '',
-            'tag': 'JOURNAL EPISODES',
-            'tagColor': AppColors.pink,
-            'thumbnail': j.thumbnail,
-            'playColor': AppColors.pink,
-            'onTap': () => onNavigateMedia?.call(1),
-          });
-        }
-      }
-
-      if (!activityLoading) {
-        for (final a in activities.take(1)) {
-          items.add({
-            'type': 'activity',
-            'title': a.title,
-            'subtitle': a.description ?? '',
-            'tag': 'ACTIVITIES VIDEO',
-            'tagColor': AppColors.cyan,
-            'thumbnail': a.thumbnail,
-            'playColor': AppColors.cyan,
-            'onTap': () => onNavigateMedia?.call(2),
-          });
-        }
-      }
+    if (!_musicVideoLoading && _musicVideos.isNotEmpty) {
+      final mv = _musicVideos.first;
+      items.add({
+        'type': 'music_video',
+        'title': mv.title,
+        'subtitle': mv.artistName.isNotEmpty ? mv.artistName : 'Joe Dreamz',
+        'tag': 'MUSIC VIDEO',
+        'tagColor': AppColors.pink,
+        'thumbnail': mv.thumbnailUrl,
+        'playColor': AppColors.pink,
+        'onTap': () => onNavigateMedia?.call(0),
+      });
     }
 
-    if (items.isEmpty && (podcastLoading || (hasCommunityAccess && (journalLoading || activityLoading)))) {
+    if (items.isEmpty && (_podcastLoading || _musicVideoLoading)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(hasCommunityAccess ? 'FEATURED VIDEOS' : 'FREE EPISODES & PODCASTS',
-              style: AppColors.geistBold(10).copyWith(color: AppColors.textMuted, letterSpacing: 2)),
+          Text(
+            'FEATURED MEDIA',
+            style: AppColors.geistBold(10).copyWith(color: AppColors.textMuted, letterSpacing: 2),
+          ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 220,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: 3,
-              itemBuilder: (context, index) => const SkeletonFeaturedVideoCard(),
-            ),
+          const SizedBox(
+            height: 260,
+            width: double.infinity,
+            child: SkeletonFeaturedVideoCard(),
           ),
         ],
       );
     }
 
     if (items.isEmpty) return const SizedBox.shrink();
+
+    final safePage = _featuredPageIndex.clamp(0, items.length - 1);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -796,11 +747,11 @@ class HomeContentState extends State<HomeContent> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              hasCommunityAccess ? 'FEATURED EPISODES' : 'FREE EPISODES & PODCASTS',
+              'FEATURED MEDIA',
               style: AppColors.geistBold(10).copyWith(color: AppColors.textMuted, letterSpacing: 2),
             ),
             GestureDetector(
-              onTap: () => onNavigateMedia?.call(0),
+              onTap: () => onNavigateMedia?.call(1),
               child: Row(
                 children: [
                   Text('See All', style: AppColors.geistBold(11).copyWith(color: AppColors.cyan)),
@@ -813,24 +764,56 @@ class HomeContentState extends State<HomeContent> {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 220,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return _featuredCard(
-                title: item['title'],
-                subtitle: item['subtitle'],
-                tag: item['tag'],
-                tagColor: item['tagColor'],
-                thumbnail: item['thumbnail'],
-                playColor: item['playColor'],
-                onTap: item['onTap'],
-              );
-            },
-          ),
+          height: 260,
+          width: double.infinity,
+          child: items.length == 1
+              ? _featuredCard(
+                  title: items.first['title'],
+                  subtitle: items.first['subtitle'],
+                  tag: items.first['tag'],
+                  tagColor: items.first['tagColor'],
+                  thumbnail: items.first['thumbnail'],
+                  playColor: items.first['playColor'],
+                  onTap: items.first['onTap'],
+                )
+              : PageView.builder(
+                  itemCount: items.length,
+                  onPageChanged: (idx) {
+                    if (mounted) setState(() => _featuredPageIndex = idx);
+                  },
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    return _featuredCard(
+                      title: item['title'],
+                      subtitle: item['subtitle'],
+                      tag: item['tag'],
+                      tagColor: item['tagColor'],
+                      thumbnail: item['thumbnail'],
+                      playColor: item['playColor'],
+                      onTap: item['onTap'],
+                    );
+                  },
+                ),
         ),
+        if (items.length > 1) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(items.length, (i) {
+              final active = i == safePage;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: active ? 18 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: active ? AppColors.cyan : Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              );
+            }),
+          ),
+        ],
       ],
     );
   }
@@ -850,11 +833,10 @@ class HomeContentState extends State<HomeContent> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 280,
-        margin: const EdgeInsets.only(right: 12),
+        width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
-          color: AppColors.surface.withOpacity(0.3),
+          color: AppColors.surface.withValues(alpha: 0.3),
           border: Border.all(color: AppColors.surfaceBorder),
         ),
         clipBehavior: Clip.antiAlias,

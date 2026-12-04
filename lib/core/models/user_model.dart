@@ -172,17 +172,29 @@ class UserModel {
       hasMerchAccess: merchAccess,
       hasBookClubAccess: bookClubAccess,
       allowedRoutes: allowedRoutes,
-      createdAt: json['createdAt'] ?? json['created_at'],
+      createdAt: () {
+        final raw = json['createdAt'] ?? json['created_at'];
+        if (raw is int) return raw;
+        if (raw is String) {
+          final parsedInt = int.tryParse(raw);
+          if (parsedInt != null) return parsedInt;
+          return DateTime.tryParse(raw)?.millisecondsSinceEpoch;
+        }
+        return null;
+      }(),
       isOnline: json['isOnline'] == true || json['is_online'] == true,
     );
   }
 
   String get initials {
-    final parts = name.split(' ');
+    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.length >= 2) {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
-    return name.isNotEmpty ? name[0].toUpperCase() : '?';
+    if (parts.length == 1) {
+      return parts[0][0].toUpperCase();
+    }
+    return '?';
   }
 
   String get displayName => name;

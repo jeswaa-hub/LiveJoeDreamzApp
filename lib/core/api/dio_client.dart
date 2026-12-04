@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class DioClient {
   static DioClient? _instance;
   static String? _cachedToken;
+  static bool _isLoggingOut = false;
   late final Dio _dio;
 
   DioClient._() {
@@ -49,19 +50,29 @@ class DioClient {
         final path = error.requestOptions.path;
         final isAuthEndpoint = path.contains('/auth/login') ||
             path.contains('/auth/register') ||
-            path.contains('/auth/forgot-password');
+            path.contains('/auth/forgot-password') ||
+            path.contains('/auth/logout') ||
+            path.contains('/auth/delete-account') ||
+            path.contains('/notifications/fcm-token');
 
-        if (statusCode == 401 && !isAuthEndpoint) {
+        if (statusCode == 401 && !isAuthEndpoint && !_isLoggingOut) {
+          final prefs = await SharedPreferences.getInstance();
+          final storedToken = prefs.getString('auth_token');
+          final hadActiveSession = (_cachedToken != null && _cachedToken!.isNotEmpty) ||
+              (storedToken != null && storedToken.isNotEmpty);
+
           // Invalidate stored token
           _cachedToken = null;
-          final prefs = await SharedPreferences.getInstance();
           await prefs.remove('auth_token');
 
-          // Smoothly route to TokenExpiredPage
-          AppRoutes.navigatorKey.currentState?.pushNamedAndRemoveUntil(
-            '/error/token-expired',
-            (route) => false,
-          );
+          // Only show Session Expired when an active session genuinely expired mid-use
+          // (never on manual logout or stale background requests after logout)
+          if (hadActiveSession && !_isLoggingOut) {
+            AppRoutes.navigatorKey.currentState?.pushNamedAndRemoveUntil(
+              '/error/token-expired',
+              (route) => false,
+            );
+          }
         }
 
         handler.next(error);
@@ -76,10 +87,21 @@ class DioClient {
 
   static void setToken(String? token) {
     _cachedToken = token;
+    if (token != null && token.isNotEmpty) {
+      _isLoggingOut = false;
+    }
   }
 
   static void clearToken() {
     _cachedToken = null;
+  }
+
+  static void beginLogout() {
+    _isLoggingOut = true;
+  }
+
+  static void endLogout() {
+    _isLoggingOut = false;
   }
 
   Dio get dio => _dio;
