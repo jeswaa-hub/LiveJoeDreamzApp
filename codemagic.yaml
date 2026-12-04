@@ -53,7 +53,11 @@ workflows:
           keychain initialize
       - name: Fetch or auto-create Apple signing files (Certificate & Profile)
         script: |
-          openssl genrsa -out /tmp/cert_key.pem 2048
+          if [ -n "${CERTIFICATE_PRIVATE_KEY:-}" ]; then
+            printf '%s\n' "$CERTIFICATE_PRIVATE_KEY" > /tmp/cert_key.pem
+          else
+            openssl genrsa -out /tmp/cert_key.pem 2048
+          fi
           chmod 600 /tmp/cert_key.pem
           app-store-connect fetch-signing-files "com.livejoedreamz.dreamcommunity" \
             --type IOS_APP_STORE \
