@@ -24,6 +24,7 @@ import 'package:dream_community_app/features/journal/widgets/journal_paywall_mod
 import 'package:dream_community_app/features/community_tier/services/tier_service.dart';
 import 'package:dream_community_app/features/merch/screens/product_detail_screen.dart';
 import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
+import 'package:dream_community_app/shared/widgets/video_detail_screen.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 
 class HomeContent extends StatefulWidget {
@@ -131,8 +132,15 @@ class HomeContentState extends State<HomeContent> {
 
     PodcastService().getEpisodes().then((podcasts) {
       if (mounted) {
+        final sorted = List<PodcastModel>.from(podcasts)
+          ..sort((a, b) {
+            final da = DateTime.tryParse(a.publishedAt ?? a.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final db = DateTime.tryParse(b.publishedAt ?? b.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final cmp = db.compareTo(da);
+            return cmp != 0 ? cmp : b.id.compareTo(a.id);
+          });
         setState(() {
-          _podcasts = podcasts;
+          _podcasts = sorted;
           _podcastLoading = false;
         });
       }
@@ -142,8 +150,15 @@ class HomeContentState extends State<HomeContent> {
 
     MusicVideoService().getMusicVideos().then((videos) {
       if (mounted) {
+        final sorted = List<MusicVideoModel>.from(videos)
+          ..sort((a, b) {
+            final da = DateTime.tryParse(a.publishedAt ?? a.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final db = DateTime.tryParse(b.publishedAt ?? b.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final cmp = db.compareTo(da);
+            return cmp != 0 ? cmp : b.id.compareTo(a.id);
+          });
         setState(() {
-          _musicVideos = videos;
+          _musicVideos = sorted;
           _musicVideoLoading = false;
         });
       }
@@ -690,6 +705,21 @@ class HomeContentState extends State<HomeContent> {
 
     if (!_podcastLoading && _podcasts.isNotEmpty) {
       final podcast = _podcasts.first;
+      final morePodcasts = _podcasts
+          .where((p) => p.id != podcast.id)
+          .map((p) => {
+                'id': p.id,
+                'title': p.title,
+                'subtitle': p.guestName != null && p.guestName!.isNotEmpty
+                    ? 'with ${p.guestName}'
+                    : (p.episodeNumber != null ? 'Ep ${p.episodeNumber}' : 'D.R.E.A.M Podcast'),
+                'video_url': p.videoUrl ?? '',
+                'thumbnail_url': p.thumbnailUrl,
+                'duration': p.durationSeconds != null && p.durationSeconds! > 0
+                    ? '${p.durationSeconds! ~/ 60}:${(p.durationSeconds! % 60).toString().padLeft(2, '0')}'
+                    : '',
+              })
+          .toList();
       items.add({
         'type': 'podcast',
         'title': podcast.title,
@@ -700,12 +730,40 @@ class HomeContentState extends State<HomeContent> {
         'tagColor': AppColors.cyan,
         'thumbnail': podcast.thumbnailUrl,
         'playColor': AppColors.cyan,
-        'onTap': () => onNavigateMedia?.call(1),
+        'onTap': () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => VideoDetailScreen(
+                title: podcast.title,
+                subtitle: podcast.guestName != null && podcast.guestName!.isNotEmpty
+                    ? 'with ${podcast.guestName}'
+                    : 'D.R.E.A.M Podcast',
+                videoUrl: podcast.videoUrl ?? '',
+                thumbnailUrl: podcast.thumbnailUrl,
+                moreVideos: morePodcasts,
+                videoType: 'podcast',
+                videoId: podcast.id,
+              ),
+            ),
+          );
+        },
       });
     }
 
     if (!_musicVideoLoading && _musicVideos.isNotEmpty) {
       final mv = _musicVideos.first;
+      final moreMusicVideos = _musicVideos
+          .where((v) => v.id != mv.id)
+          .map((v) => {
+                'id': v.id,
+                'title': v.title,
+                'subtitle': v.artistName,
+                'video_url': v.videoUrl ?? '',
+                'thumbnail_url': v.thumbnailUrl,
+                'duration': v.formattedDuration,
+              })
+          .toList();
       items.add({
         'type': 'music_video',
         'title': mv.title,
@@ -714,7 +772,22 @@ class HomeContentState extends State<HomeContent> {
         'tagColor': AppColors.pink,
         'thumbnail': mv.thumbnailUrl,
         'playColor': AppColors.pink,
-        'onTap': () => onNavigateMedia?.call(0),
+        'onTap': () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => VideoDetailScreen(
+                title: mv.title,
+                subtitle: mv.artistName.isNotEmpty ? mv.artistName : 'Joe Dreamz',
+                videoUrl: mv.videoUrl ?? '',
+                thumbnailUrl: mv.thumbnailUrl,
+                moreVideos: moreMusicVideos,
+                videoType: 'music_video',
+                videoId: mv.id,
+              ),
+            ),
+          );
+        },
       });
     }
 
@@ -751,7 +824,7 @@ class HomeContentState extends State<HomeContent> {
               style: AppColors.geistBold(10).copyWith(color: AppColors.textMuted, letterSpacing: 2),
             ),
             GestureDetector(
-              onTap: () => onNavigateMedia?.call(1),
+              onTap: () => onNavigateMedia?.call(items[safePage]['type'] == 'music_video' ? 0 : 1),
               child: Row(
                 children: [
                   Text('See All', style: AppColors.geistBold(11).copyWith(color: AppColors.cyan)),
