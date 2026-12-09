@@ -37,12 +37,10 @@ class DioClient {
         handler.next(response);
       },
       onError: (error, handler) async {
-        // 1. Check for connection / socket / timeout drops
+        // 1. Only report genuine connection drops (never slow image/upload receiveTimeout or sendTimeout)
         if (error.type == DioExceptionType.connectionTimeout ||
-            error.type == DioExceptionType.sendTimeout ||
-            error.type == DioExceptionType.receiveTimeout ||
             error.type == DioExceptionType.connectionError) {
-          NetworkStatusService.instance.setOffline();
+          NetworkStatusService.instance.reportConnectionFailure();
         }
 
         // 2. Sanctum 401 Unauthorized handling

@@ -6,7 +6,6 @@ import 'package:dream_community_app/features/podcast/services/podcast_service.da
 import 'package:dream_community_app/features/podcast/screens/podcast_detail_screen.dart';
 import 'package:dream_community_app/features/podcast/screens/podcast_apply_screen.dart';
 import 'package:dream_community_app/features/auth/services/auth_service.dart';
-import 'package:dream_community_app/core/widgets/dream_toast.dart';
 import 'package:dream_community_app/shared/widgets/tier_lock_modal.dart';
 import 'package:dream_community_app/shared/widgets/skeleton.dart';
 import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
@@ -25,6 +24,12 @@ class PodcastScreenState extends State<PodcastScreen> {
   String _searchQuery = '';
   UserModel? _user;
 
+  bool get _isCommunityMember =>
+      _user != null && (_user!.hasCommunityAccess || _user!.hasAdminAccess);
+
+  bool _isLockedForGuest(PodcastModel episode) =>
+      episode.isEarlyAccessWindow && !_isCommunityMember;
+
   @override
   void initState() {
     super.initState();
@@ -40,9 +45,30 @@ class PodcastScreenState extends State<PodcastScreen> {
   }
 
   Future<void> _loadData() async {
-    final data = await PodcastService().getEpisodes();
-    final user = await AuthService().getCurrentUser();
-    if (mounted) setState(() { _episodes = data; _user = user; _isLoading = false; });
+    final results = await Future.wait([
+      PodcastService().getEpisodes(),
+      AuthService().getCurrentUser(),
+    ]);
+    final data = List<PodcastModel>.from(results[0] as List<PodcastModel>);
+    final user = results[1] as UserModel?;
+
+    // Strict latest-to-oldest sorting (newest episode first)
+    data.sort((a, b) {
+      final cmp = b.releaseDate.compareTo(a.releaseDate);
+      if (cmp != 0) return cmp;
+      return (b.episodeNumber ?? b.id).compareTo(a.episodeNumber ?? a.id);
+    });
+
+    // Silently prefetch thumbnails into persistent disk cache
+    DreamNetworkImage.prefetchAll(data.map((e) => e.thumbnailUrl));
+
+    if (mounted) {
+      setState(() {
+        _episodes = data;
+        _user = user;
+        _isLoading = false;
+      });
+    }
   }
 
   @override
@@ -74,9 +100,6 @@ class PodcastScreenState extends State<PodcastScreen> {
     final isSmallScreen = screenWidth < 380;
     final horizontalPadding = isSmallScreen ? 14.0 : 18.0;
 
-    // D.R.E.A.M Podcast is 100% free for all guest accounts
-    const hasPodcastAccess = true;
-
     final filtered = _searchQuery.isEmpty
         ? _episodes
         : _episodes.where((e) =>
@@ -96,7 +119,11 @@ class PodcastScreenState extends State<PodcastScreen> {
               padding: EdgeInsets.fromLTRB(horizontalPadding, 16, horizontalPadding, 0),
               child: GestureDetector(
                 onTap: () {
-                  final moreVideos = rest.map((e) => {
+                  if (_isLockedForGuest(featured)) {
+                    TierLockModal.show(context, featureName: '3-Day Early Access');
+                    return;
+                  }
+                  final moreVideos = rest.where((e) => !_isLockedForGuest(e)).map((e) => {
                     'title': e.title,
                     'subtitle': 'with ${e.guestName ?? ''}',
                     'videoUrl': e.videoUrl ?? '',
@@ -137,22 +164,65 @@ class PodcastScreenState extends State<PodcastScreen> {
                             fit: StackFit.expand,
                             children: [
                               _buildThumbnail(featured.thumbnailUrl),
+                              if (_isLockedForGuest(featured))
+                                Container(color: Colors.black.withValues(alpha: 0.45)),
                               Center(
                                 child: Container(
                                   width: isSmallScreen ? 46 : 52,
                                   height: isSmallScreen ? 46 : 52,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: Colors.black.withOpacity(0.6),
-                                    border: Border.all(color: Colors.white.withOpacity(0.15)),
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    border: Border.all(
+                                      color: _isLockedForGuest(featured)
+                                          ? AppColors.cyan.withValues(alpha: 0.5)
+                                          : Colors.white.withValues(alpha: 0.15),
+                                    ),
                                   ),
-                                  child: const Icon(
-                                    Icons.play_arrow_rounded,
+                                  child: Icon(
+                                    _isLockedForGuest(featured)
+                                        ? Icons.lock_rounded
+                                        : Icons.play_arrow_rounded,
                                     color: AppColors.cyan,
-                                    size: 28,
+                                    size: _isLockedForGuest(featured) ? 22 : 28,
                                   ),
                                 ),
                               ),
+                              if (featured.isEarlyAccessWindow)
+                                Positioned(
+                                  top: 10,
+                                  left: 10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.78),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: AppColors.cyan.withValues(alpha: 0.5)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _isLockedForGuest(featured)
+                                              ? Icons.lock_outline_rounded
+                                              : Icons.bolt_rounded,
+                                          size: 11,
+                                          color: AppColors.cyan,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _isLockedForGuest(featured)
+                                              ? 'EARLY ACCESS • ${featured.earlyAccessCountdownLabel}'
+                                              : 'MEMBER EARLY ACCESS',
+                                          style: AppColors.geistBold(9).copyWith(
+                                            color: AppColors.cyan,
+                                            letterSpacing: 0.8,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -337,8 +407,13 @@ class PodcastScreenState extends State<PodcastScreen> {
   }
 
   Widget _episodeCard(PodcastModel episode, bool isSmallScreen, {List<Map<String, dynamic>>? moreVideos}) {
+    final isLocked = _isLockedForGuest(episode);
     return GestureDetector(
       onTap: () {
+        if (isLocked) {
+          TierLockModal.show(context, featureName: '3-Day Early Access');
+          return;
+        }
         Navigator.push(
           context,
           AppRoutes.minimalistTransition(
@@ -359,7 +434,9 @@ class PodcastScreenState extends State<PodcastScreen> {
         decoration: BoxDecoration(
           color: AppColors.surface, // Solid 30% surface, zero gradient!
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.surfaceBorder),
+          border: Border.all(
+            color: isLocked ? AppColors.cyan.withValues(alpha: 0.25) : AppColors.surfaceBorder,
+          ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -379,16 +456,26 @@ class PodcastScreenState extends State<PodcastScreen> {
                       fit: StackFit.expand,
                       children: [
                         _buildThumbnail(episode.thumbnailUrl),
+                        if (isLocked)
+                          Container(color: Colors.black.withValues(alpha: 0.45)),
                         Center(
                           child: Container(
                             width: 28,
                             height: 28,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Colors.black.withOpacity(0.6),
-                              border: Border.all(color: Colors.white.withOpacity(0.15)),
+                              color: Colors.black.withValues(alpha: 0.65),
+                              border: Border.all(
+                                color: isLocked
+                                    ? AppColors.cyan.withValues(alpha: 0.5)
+                                    : Colors.white.withValues(alpha: 0.15),
+                              ),
                             ),
-                            child: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 16),
+                            child: Icon(
+                              isLocked ? Icons.lock_rounded : Icons.play_arrow_rounded,
+                              color: AppColors.cyan,
+                              size: isLocked ? 14 : 16,
+                            ),
                           ),
                         ),
                       ],
@@ -403,6 +490,18 @@ class PodcastScreenState extends State<PodcastScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (episode.isEarlyAccessWindow) ...[
+                    Text(
+                      isLocked
+                          ? 'EARLY ACCESS • ${episode.earlyAccessCountdownLabel}'
+                          : 'MEMBER EARLY ACCESS',
+                      style: AppColors.geistBold(8.5).copyWith(
+                        color: AppColors.cyan,
+                        letterSpacing: 0.9,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                  ],
                   Text(
                     episode.title,
                     style: AppColors.soraBold(isSmallScreen ? 13 : 14).copyWith(

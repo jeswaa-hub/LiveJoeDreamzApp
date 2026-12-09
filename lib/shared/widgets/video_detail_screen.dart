@@ -5,6 +5,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:dream_community_app/core/config/api_config.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/widgets/dream_toast.dart';
+import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
 import 'package:dream_community_app/shared/services/comment_service.dart';
 import 'package:dream_community_app/features/podcast/services/podcast_service.dart';
 import 'package:dream_community_app/features/activities/services/activity_service.dart';
@@ -74,9 +75,10 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
           .toList();
     }
 
+    // Fast-start 8MB streaming buffer (tuned for GoDaddy shared hosting, ~3-5s start)
     _player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 64 * 1024 * 1024,
+        bufferSize: 8 * 1024 * 1024,
       ),
     );
     _controller = VideoController(
@@ -85,9 +87,21 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
         enableHardwareAcceleration: true,
       ),
     );
+    _configureFastStartBuffer();
     _initVideo();
     _loadToken();
     _loadMoreVideos();
+  }
+
+  Future<void> _configureFastStartBuffer() async {
+    try {
+      final platform = _player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('demuxer-readahead-secs', '8');
+        await platform.setProperty('cache-secs', '10');
+        await platform.setProperty('cache-pause-initial', 'no');
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadToken() async {
@@ -248,11 +262,19 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     _playingSub?.cancel();
     _completedSub?.cancel();
     _errorSub?.cancel();
-    _player.dispose();
+    _safeDisposePlayer(_player);
     _scrollController.dispose();
     _commentController.dispose();
     _likePulseController.dispose();
     super.dispose();
+  }
+
+  static Future<void> _safeDisposePlayer(Player player) async {
+    try {
+      await player.stop();
+      await Future.delayed(const Duration(milliseconds: 150));
+      await player.dispose();
+    } catch (_) {}
   }
 
   Future<void> _toggleLike() async {
@@ -573,15 +595,6 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Background poster fallback
-              if (hasThumb && resolvedThumbUrl != null)
-                Image.network(
-                  resolvedThumbUrl,
-                  fit: BoxFit.cover,
-                  headers: const {'Accept': 'image/*'},
-                  errorBuilder: (context, error, stackTrace) => Container(color: const Color(0xFF0A101D)),
-                ),
-
               // Native Video Layer (mounted continuously so Flutter texture is bound immediately)
               MaterialVideoControlsTheme(
                 normal: MaterialVideoControlsThemeData(
@@ -604,52 +617,71 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                 ),
               ),
 
-              // Celestial buffering state while loading
-              if (!_isInitialized)
-                Container(
-                  color: const Color(0xFF030712).withValues(alpha: 0.85),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: Stack(
-                            alignment: Alignment.center,
+              // Instant cached thumbnail poster with smooth fade-out when first frame plays (zero black screen)
+              IgnorePointer(
+                ignoring: _isInitialized,
+                child: AnimatedOpacity(
+                  opacity: _isInitialized ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasThumb && resolvedThumbUrl != null)
+                        DreamNetworkImage(
+                          imageUrl: resolvedThumbUrl,
+                          fit: BoxFit.cover,
+                        )
+                      else
+                        Container(color: const Color(0xFF030712)),
+                      Container(
+                        color: const Color(0xFF030712).withValues(alpha: hasThumb ? 0.45 : 0.85),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              const CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                                color: AppColors.cyan,
-                              ),
-                              Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppColors.cyan.withValues(alpha: 0.15),
+                              SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    const CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: AppColors.cyan,
+                                    ),
+                                    Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: AppColors.cyan.withValues(alpha: 0.15),
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow_rounded,
+                                        color: AppColors.cyan,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                child: const Icon(
-                                  Icons.play_arrow_rounded,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'LOADING STREAM...',
+                                style: AppColors.geistBold(10).copyWith(
                                   color: AppColors.cyan,
-                                  size: 16,
+                                  letterSpacing: 2.0,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'INITIALIZING STREAM...',
-                          style: AppColors.geistBold(10).copyWith(
-                            color: AppColors.cyan,
-                            letterSpacing: 2.0,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
         ),

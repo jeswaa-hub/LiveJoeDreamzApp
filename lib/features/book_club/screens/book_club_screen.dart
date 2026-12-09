@@ -32,18 +32,47 @@ class BookClubScreenState extends State<BookClubScreen> {
   UserModel? _currentUser;
   bool _isLoading = true;
   int _selectedTabIndex = 0;
+  final ScrollController _ribbonScrollController = ScrollController();
 
   void refresh() {
     _loadUserAndBooks();
   }
 
-  final List<Map<String, String>> _pillars = [
-    {'letter': 'D', 'pillar': 'Destination', 'month': 'Sep'},
-    {'letter': 'R', 'pillar': 'Reason', 'month': 'Oct'},
-    {'letter': 'E', 'pillar': 'Energy', 'month': 'Nov'},
-    {'letter': 'A', 'pillar': 'Amigos', 'month': 'Dec'},
-    {'letter': 'M', 'pillar': 'Mindset', 'month': 'Jan'},
+  static const List<Map<String, String>> _basePillars = [
+    {'letter': 'D', 'pillar': 'Destination'},
+    {'letter': 'R', 'pillar': 'Reason'},
+    {'letter': 'E', 'pillar': 'Energy'},
+    {'letter': 'A', 'pillar': 'Amigos'},
+    {'letter': 'M', 'pillar': 'Mindset'},
   ];
+
+  static const List<String> _shortMonths = [
+    '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  int get _activePillarCycleIndex {
+    final now = DateTime.now();
+    // 5-month repeating D-R-E-A-M cycle anchored at Sep 2026 = D (0)
+    final monthsSinceAnchor = (now.year - 2026) * 12 + (now.month - 9);
+    return ((monthsSinceAnchor % 5) + 5) % 5;
+  }
+
+  /// Dynamic 5-pillar ribbon starting from the active calendar month,
+  /// followed by the upcoming months (e.g. Dec -> Jan -> Feb -> Mar -> Apr).
+  List<Map<String, String>> get _pillars {
+    final now = DateTime.now();
+    final startIdx = _activePillarCycleIndex;
+    return List.generate(5, (offset) {
+      final base = _basePillars[(startIdx + offset) % 5];
+      final dt = DateTime(now.year, now.month + offset, 1);
+      return {
+        'letter': base['letter']!,
+        'pillar': base['pillar']!,
+        'month': _shortMonths[dt.month],
+      };
+    });
+  }
 
   @override
   void initState() {
@@ -61,19 +90,15 @@ class BookClubScreenState extends State<BookClubScreen> {
   @override
   void dispose() {
     PendingApprovalSyncService.instance.onAccessUnlocked.removeListener(_onLiveUnlocked);
+    _ribbonScrollController.dispose();
     super.dispose();
   }
 
   bool get _hasAccess {
-    if (_currentUser == null) return true;
-    final tier = (_currentUser?.tier ?? '').toLowerCase().trim();
-    final isPurchasedTier = tier.isNotEmpty && tier != 'free' && tier != 'guest';
-    final isNonJournalTier = isPurchasedTier && tier != 'journal';
+    if (_currentUser == null) return false;
     return _currentUser!.hasBookClubAccess ||
         _currentUser!.hasCommunityAccess ||
-        _currentUser!.hasAdminAccess ||
-        isNonJournalTier ||
-        tier == 'community';
+        _currentUser!.hasAdminAccess;
   }
 
   Future<void> _loadUserAndBooks() async {
@@ -153,6 +178,14 @@ class BookClubScreenState extends State<BookClubScreen> {
     ),
   ];
 
+  BookClubBookModel _findActiveMonthBook(List<BookClubBookModel> books) {
+    final activeLetter = _basePillars[_activePillarCycleIndex]['letter']!;
+    return books.firstWhere(
+      (b) => b.letter.toUpperCase() == activeLetter,
+      orElse: () => books.first,
+    );
+  }
+
   Future<void> _loadBooks({bool showLoading = false}) async {
     if (showLoading) setState(() => _isLoading = true);
     final list = await _service.getBooks();
@@ -163,8 +196,11 @@ class BookClubScreenState extends State<BookClubScreen> {
         if (_books.isNotEmpty) {
           final targetId = _selectedBook?.id ?? widget.initialBookId;
           final found = targetId != null
-              ? _books.firstWhere((b) => b.id == targetId, orElse: () => _books.first)
-              : _books.first;
+              ? _books.firstWhere(
+                  (b) => b.id == targetId,
+                  orElse: () => _findActiveMonthBook(_books),
+                )
+              : _findActiveMonthBook(_books);
           _selectedBook = found;
           final idx = _pillars.indexWhere((p) => p['letter'] == found.letter);
           if (idx >= 0) _selectedTabIndex = idx;
@@ -630,15 +666,16 @@ class BookClubScreenState extends State<BookClubScreen> {
     );
   }
 
-  // ── 5-Pillar Segmented Ribbon (Minimalist, Compact, No Heavy Cards) ──
+  // ── 5-Pillar Segmented Ribbon (Active Month + 2 Full Upcoming Months Visible) ──
   Widget _buildPillarRibbon() {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      height: 42,
+      height: 38,
       child: ListView.builder(
+        controller: _ribbonScrollController,
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         itemCount: _pillars.length,
         itemBuilder: (context, index) {
           final p = _pillars[index];
@@ -648,8 +685,8 @@ class BookClubScreenState extends State<BookClubScreen> {
             onTap: () => _onSelectPillar(index),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 7),
               decoration: BoxDecoration(
                 color: isSelected ? AppColors.cyan : Colors.white.withValues(alpha: 0.04),
                 borderRadius: BorderRadius.circular(10),
@@ -673,25 +710,25 @@ class BookClubScreenState extends State<BookClubScreen> {
                   Text(
                     p['letter']!,
                     style: GoogleFonts.sora(
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       color: isSelected ? const Color(0xFF051424) : AppColors.cyan,
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
                   Text(
                     p['pillar']!,
                     style: GoogleFonts.sora(
-                      fontSize: 11.5,
+                      fontSize: 10.5,
                       fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: isSelected ? const Color(0xFF051424) : Colors.white.withValues(alpha: 0.85),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 3),
                   Text(
-                    '• ${p['month']}',
-                    style: AppColors.geistMedium(10).copyWith(
-                      color: isSelected ? const Color(0xFF051424).withValues(alpha: 0.7) : AppColors.textMuted,
+                    '· ${p['month']}',
+                    style: AppColors.geistMedium(9.5).copyWith(
+                      color: isSelected ? const Color(0xFF051424).withValues(alpha: 0.72) : AppColors.textMuted,
                     ),
                   ),
                 ],

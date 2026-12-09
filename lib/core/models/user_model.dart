@@ -70,70 +70,46 @@ class UserModel {
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
-    final rawTier = (json['tier'] ?? '').toString().toLowerCase();
-    final role = (json['role'] ?? '').toString().toLowerCase();
-    final isAdmin = role == 'admin' || role == 'super_admin' || json['has_admin_access'] == true || json['hasAdminAccess'] == true;
-    final isTierMember = rawTier.isNotEmpty && rawTier != 'free' && rawTier != 'guest';
-    // Journal tier does NOT grant community access
-    final isNonJournalTier = isTierMember && rawTier != 'journal';
+    final rawTier = (json['tier'] ?? '').toString().toLowerCase().trim();
+    final role = (json['role'] ?? '').toString().toLowerCase().trim();
+    final isAdmin = role == 'admin' ||
+        role == 'super_admin' ||
+        json['has_admin_access'] == true ||
+        json['hasAdminAccess'] == true;
 
     final allowedRoutes = json['allowed_routes'] != null
         ? List<String>.from(json['allowed_routes'])
         : (json['allowedRoutes'] != null ? List<String>.from(json['allowedRoutes']) : <String>[]);
 
-    final communityAccess = isAdmin ||
-        json['has_community_access'] == true ||
-        json['hasCommunityAccess'] == true ||
-        isNonJournalTier ||
-        rawTier == 'community' ||
-        allowedRoutes.contains('community');
+    // STRICT PACKAGE ISOLATION:
+    // - Community features ONLY unlock with the 'community' package (never diamond/gold/silver/journal)
+    // - Journal ONLY unlocks with the 'journal' package (never diamond/gold/silver/community alone)
+    final hasExplicitPackageFlags =
+        json.containsKey('has_community_package') || json.containsKey('has_journal_package');
+
+    final bool communityAccess;
+    final bool journalAccess;
+
+    if (hasExplicitPackageFlags) {
+      communityAccess = isAdmin || json['has_community_package'] == true;
+      journalAccess = isAdmin || json['has_journal_package'] == true;
+    } else {
+      // Backwards-compatible strict guard when connected to older API payloads
+      communityAccess = isAdmin || rawTier == 'community';
+      journalAccess = isAdmin || rawTier == 'journal';
+    }
 
     // Podcast is 100% Free for everyone on the platform - NEVER locked!
     const podcastAccess = true;
 
-    final activitiesAccess = isAdmin ||
-        communityAccess ||
-        isNonJournalTier ||
-        json['has_activities_access'] == true ||
-        json['hasActivitiesAccess'] == true ||
-        allowedRoutes.contains('guest.dream-activities') ||
-        allowedRoutes.contains('guest.dream-activity') ||
-        allowedRoutes.contains('submit.assignment');
+    final activitiesAccess = isAdmin || communityAccess;
+    final journalVideosAccess = isAdmin || communityAccess;
+    final chatAccess = isAdmin || communityAccess;
+    const eventsAccess = true;
+    const merchAccess = true;
+    final bookClubAccess = isAdmin || communityAccess;
 
-    final journalVideosAccess = isAdmin ||
-        communityAccess ||
-        isNonJournalTier ||
-        json['has_journal_videos_access'] == true ||
-        json['hasJournalVideosAccess'] == true ||
-        allowedRoutes.contains('guest.journal-videos') ||
-        allowedRoutes.contains('guest.journal-video');
-
-    final journalAccess = isAdmin ||
-        communityAccess ||
-        isTierMember ||
-        json['has_journal_access'] == true ||
-        json['hasJournalAccess'] == true ||
-        allowedRoutes.contains('guest.journal-entries');
-
-    final chatAccess = isAdmin ||
-        communityAccess ||
-        isNonJournalTier ||
-        json['has_chat_access'] == true ||
-        json['hasChatAccess'] == true ||
-        allowedRoutes.contains('guest.chat') ||
-        allowedRoutes.contains('community');
-
-    final eventsAccess = true;
-    final merchAccess = true;
-
-    final bookClubAccess = isAdmin ||
-        communityAccess ||
-        isNonJournalTier ||
-        json['has_book_club_access'] == true ||
-        json['hasBookClubAccess'] == true ||
-        allowedRoutes.contains('guest.book-club');
-
-    final freeTier = !isTierMember && !isAdmin && !communityAccess;
+    final freeTier = !isAdmin && !communityAccess && !journalAccess;
 
     return UserModel(
       id: json['id']?.toString() ?? json['_id'] ?? '',

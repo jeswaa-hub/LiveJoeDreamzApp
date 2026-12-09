@@ -276,6 +276,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => JournalEntryFormModal(
         onSaved: () => _loadEntries(),
@@ -287,6 +288,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => JournalEntryFormModal(
         onSaved: () => _loadEntries(),
@@ -352,6 +354,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => JournalEntryDetailModal(
         entry: entry,

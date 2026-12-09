@@ -74,4 +74,28 @@ class PodcastModel {
     if (episodeNumber != null) return 'E$episodeNumber';
     return '';
   }
+
+  /// Parsed release timestamp for latest-to-oldest sorting & early access checks.
+  DateTime get releaseDate =>
+      DateTime.tryParse(publishedAt ?? '') ??
+      DateTime.tryParse(createdAt ?? '') ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// True while this episode is inside the 3-day Member Early Access window.
+  bool get isEarlyAccessWindow {
+    final dt = DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? '');
+    if (dt == null) return false;
+    final diff = DateTime.now().toUtc().difference(dt.toUtc());
+    return !diff.isNegative && diff < const Duration(days: 3);
+  }
+
+  String get earlyAccessCountdownLabel {
+    final dt = DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? '');
+    if (dt == null) return 'EARLY ACCESS';
+    final unlockAt = dt.toUtc().add(const Duration(days: 3));
+    final remaining = unlockAt.difference(DateTime.now().toUtc());
+    if (remaining.inDays >= 1) return '${remaining.inDays}D LEFT';
+    if (remaining.inHours >= 1) return '${remaining.inHours}H LEFT';
+    return 'SOON';
+  }
 }

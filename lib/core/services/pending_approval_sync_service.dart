@@ -42,11 +42,12 @@ class PendingApprovalSyncService {
   int? get activePurchaseId => _activePurchaseId;
   bool get isPolling => _pollingTimer != null && _pollingTimer!.isActive;
 
-  /// Start background heartbeat (every 12 seconds) while the app is active
+  /// Start background heartbeat (every 30 seconds) while the app is active
+  /// to avoid overloading GoDaddy shared hosting PHP workers.
   void startHeartbeat() {
     if (_heartbeatTimer != null && _heartbeatTimer!.isActive) return;
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       syncNow();
     });
     // Trigger initial sync immediately

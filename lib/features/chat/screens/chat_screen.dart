@@ -379,19 +379,9 @@ class ChatScreenState extends State<ChatScreen> {
     if (_currentUserModel!.hasAdminAccess) return true;
     if (_currentUserModel!.isFreeTier) return false;
 
-    final role = _currentUserModel!.role.toLowerCase().trim();
-    final tier = (_currentUserModel!.tier ?? '').toLowerCase().trim();
-    if (role == 'guest' && (tier.isEmpty || tier == 'guest' || tier == 'free')) {
-      return false;
-    }
-
-    final isPurchasedTier = tier.isNotEmpty && tier != 'free' && tier != 'guest';
-    final isNonJournalTier = isPurchasedTier && tier != 'journal';
     return _currentUserModel!.hasChatAccess ||
         _currentUserModel!.hasCommunityAccess ||
-        _currentUserModel!.hasBookClubAccess ||
-        isNonJournalTier ||
-        tier == 'community';
+        _currentUserModel!.hasAdminAccess;
   }
 
   String get _currentMonthName {

@@ -3,6 +3,8 @@ import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/journal_entry_model.dart';
 import 'package:dream_community_app/features/journal/screens/journal_entry_form_modal.dart';
 import 'package:dream_community_app/features/journal/widgets/journal_media_gallery_viewer.dart';
+import 'package:dream_community_app/features/journal/widgets/journal_share_sheet.dart';
+import 'package:dream_community_app/features/journal/widgets/journal_video_thumbnail.dart';
 
 class JournalEntryDetailModal extends StatelessWidget {
   final JournalEntryModel entry;
@@ -72,7 +74,7 @@ class JournalEntryDetailModal extends StatelessWidget {
             // Top Dark Cosmic Header Banner matching Reference & Form Modal
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              padding: const EdgeInsets.fromLTRB(12, 14, 16, 14),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [Color(0xFF070B19), Color(0xFF140D2B), Color(0xFF0C172E)],
@@ -80,111 +82,87 @@ class JournalEntryDetailModal extends StatelessWidget {
                   end: Alignment.bottomRight,
                 ),
               ),
-              child: Column(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Top Bar: Center Handle Bar & Top-Right Close Button
-                  Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 36,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
+                  // Bare Left Arrow Icon beside DREAM JOURNAL
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => Navigator.pop(context),
+                    child: const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 8, 10, 8),
+                      child: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 18,
                       ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: GestureDetector(
-                          onTap: () => Navigator.pop(context),
-                          child: Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.close_rounded, color: Colors.white70, size: 16),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
-
-                  // Main Title & Date Row matching JournalEntryFormModal exactly
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Header Title (Wrapped in Expanded to prevent overflow)
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  // Header Title (Wrapped in Expanded to prevent overflow)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Text(
-                                  'DREAM',
-                                  style: AppColors.soraBold(20).copyWith(
-                                    color: AppColors.pink,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'JOURNAL',
-                                  style: AppColors.soraBold(20).copyWith(
-                                    color: Colors.white,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
                             Text(
-                              'A DAILY WRITING EXPERIENCE',
-                              style: AppColors.geistBold(9).copyWith(
-                                color: AppColors.cyan,
-                                letterSpacing: 1.8,
+                              'DREAM',
+                              style: AppColors.soraBold(20).copyWith(
+                                color: AppColors.pink,
+                                letterSpacing: 1.2,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'JOURNAL',
+                              style: AppColors.soraBold(20).copyWith(
+                                color: Colors.white,
+                                letterSpacing: 1.2,
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(height: 2),
+                        Text(
+                          'A DAILY WRITING EXPERIENCE',
+                          style: AppColors.geistBold(9).copyWith(
+                            color: AppColors.cyan,
+                            letterSpacing: 1.8,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
 
-                      // Date Display Box matching Form Modal
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.cyan, width: 1.5),
-                          boxShadow: [
-                            BoxShadow(color: AppColors.cyan.withOpacity(0.3), blurRadius: 6),
-                          ],
+                  // Date Display Box matching Form Modal
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.cyan, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(color: AppColors.cyan.withOpacity(0.3), blurRadius: 6),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'DATE:',
+                          style: AppColors.geistBold(8).copyWith(color: Colors.black87),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'DATE:',
-                              style: AppColors.geistBold(8).copyWith(color: Colors.black87),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              formattedDate,
-                              style: AppColors.soraBold(11).copyWith(color: const Color(0xFF0F172A)),
-                            ),
-                          ],
+                        const SizedBox(height: 1),
+                        Text(
+                          formattedDate,
+                          style: AppColors.soraBold(11).copyWith(color: const Color(0xFF0F172A)),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -326,6 +304,19 @@ class JournalEntryDetailModal extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          GestureDetector(
+                            onTap: () => JournalShareSheet.show(context, entry: entry),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F7FA),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppColors.cyan.withValues(alpha: 0.5)),
+                              ),
+                              child: const Icon(Icons.ios_share_rounded, color: Color(0xFF0284C7), size: 20),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -507,29 +498,19 @@ class JournalEntryDetailModal extends StatelessWidget {
               decoration: BoxDecoration(
                 color: const Color(0xFF0F172A),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isVideo ? const Color(0xFFEC4899) : accentColor.withValues(alpha: 0.45),
-                  width: 1.4,
-                ),
+                border: isVideo
+                    ? null
+                    : Border.all(
+                        color: accentColor.withValues(alpha: 0.45),
+                        width: 1.4,
+                      ),
               ),
               clipBehavior: Clip.antiAlias,
               child: isVideo
-                  ? Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Container(color: const Color(0xFF0F172A)),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.play_circle_fill_rounded, color: AppColors.cyan, size: 26),
-                            const SizedBox(height: 3),
-                            Text(
-                              'VIDEO',
-                              style: AppColors.geistBold(8).copyWith(color: Colors.white),
-                            ),
-                          ],
-                        ),
-                      ],
+                  ? JournalVideoThumbnail(
+                      videoUrl: m.fileUrl,
+                      playIconSize: 22,
+                      showVideoLabel: true,
                     )
                   : Image.network(
                       m.fileUrl,

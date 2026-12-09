@@ -143,6 +143,7 @@ class HomeContentState extends State<HomeContent> {
           _podcasts = sorted;
           _podcastLoading = false;
         });
+        DreamNetworkImage.prefetchAll(sorted.take(4).map((p) => p.thumbnailUrl));
       }
     }).catchError((_) {
       if (mounted) setState(() => _podcastLoading = false);
@@ -161,6 +162,7 @@ class HomeContentState extends State<HomeContent> {
           _musicVideos = sorted;
           _musicVideoLoading = false;
         });
+        DreamNetworkImage.prefetchAll(sorted.take(4).map((v) => v.thumbnailUrl));
       }
     }).catchError((_) {
       if (mounted) setState(() => _musicVideoLoading = false);
@@ -231,12 +233,9 @@ class HomeContentState extends State<HomeContent> {
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isSmallScreen = screenWidth < 360;
-    final rawTier = (_user?.tier ?? '').toLowerCase().trim();
-    final isTierMember = rawTier.isNotEmpty && rawTier != 'free' && rawTier != 'guest';
-    final isNonJournalTier = isTierMember && rawTier != 'journal';
     final isAdmin = _user?.hasAdminAccess == true || _user?.role == 'admin' || _user?.role == 'super_admin';
-    final bool hasCommunityAccess = _user?.hasCommunityAccess == true || isNonJournalTier || isAdmin;
-    final bool hasJournalAccess = _user?.hasJournalAccess == true || isTierMember || isAdmin;
+    final bool hasCommunityAccess = _user?.hasCommunityAccess == true || isAdmin;
+    final bool hasJournalAccess = _user?.hasJournalAccess == true || isAdmin;
     final bool isFreeTier = !hasCommunityAccess && !hasJournalAccess;
     final bool hasBothAccess = hasCommunityAccess && hasJournalAccess;
 
@@ -700,13 +699,16 @@ class HomeContentState extends State<HomeContent> {
   Widget _buildFeaturedVideosSection(
     void Function(int mediaTab)? onNavigateMedia,
   ) {
-    // 1 large video per screen: Podcast + Music Video (free for all guests)
+    // 1 large video per screen: Podcast + Music Video (with 3-day Early Access gating)
+    final isCommunityMember =
+        _user != null && (_user!.hasCommunityAccess || _user!.hasAdminAccess);
     final List<Map<String, dynamic>> items = [];
 
     if (!_podcastLoading && _podcasts.isNotEmpty) {
       final podcast = _podcasts.first;
+      final isLocked = podcast.isEarlyAccessWindow && !isCommunityMember;
       final morePodcasts = _podcasts
-          .where((p) => p.id != podcast.id)
+          .where((p) => p.id != podcast.id && !(p.isEarlyAccessWindow && !isCommunityMember))
           .map((p) => {
                 'id': p.id,
                 'title': p.title,
@@ -726,11 +728,17 @@ class HomeContentState extends State<HomeContent> {
         'subtitle': podcast.guestName != null && podcast.guestName!.isNotEmpty
             ? 'with ${podcast.guestName}'
             : (podcast.episodeNumber != null ? 'Ep ${podcast.episodeNumber}' : 'D.R.E.A.M Podcast'),
-        'tag': 'D.R.E.A.M PODCAST',
+        'tag': isLocked
+            ? 'EARLY ACCESS • ${podcast.earlyAccessCountdownLabel}'
+            : 'D.R.E.A.M PODCAST',
         'tagColor': AppColors.cyan,
         'thumbnail': podcast.thumbnailUrl,
         'playColor': AppColors.cyan,
         'onTap': () {
+          if (isLocked) {
+            TierLockModal.show(context, featureName: '3-Day Early Access');
+            return;
+          }
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -753,8 +761,9 @@ class HomeContentState extends State<HomeContent> {
 
     if (!_musicVideoLoading && _musicVideos.isNotEmpty) {
       final mv = _musicVideos.first;
+      final isLocked = mv.isEarlyAccessWindow && !isCommunityMember;
       final moreMusicVideos = _musicVideos
-          .where((v) => v.id != mv.id)
+          .where((v) => v.id != mv.id && !(v.isEarlyAccessWindow && !isCommunityMember))
           .map((v) => {
                 'id': v.id,
                 'title': v.title,
@@ -768,11 +777,17 @@ class HomeContentState extends State<HomeContent> {
         'type': 'music_video',
         'title': mv.title,
         'subtitle': mv.artistName.isNotEmpty ? mv.artistName : 'Joe Dreamz',
-        'tag': 'MUSIC VIDEO',
+        'tag': isLocked
+            ? 'EARLY ACCESS • ${mv.earlyAccessCountdownLabel}'
+            : 'MUSIC VIDEO',
         'tagColor': AppColors.pink,
         'thumbnail': mv.thumbnailUrl,
         'playColor': AppColors.pink,
         'onTap': () {
+          if (isLocked) {
+            TierLockModal.show(context, featureName: '3-Day Early Access');
+            return;
+          }
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -1331,7 +1346,54 @@ class HomeContentState extends State<HomeContent> {
     );
   }
 
+  static Map<String, String> _getActiveMonthBook() {
+    const shortMonths = [
+      '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    const booksByCycle = <Map<String, String>>[
+      {
+        'pillar': 'Destination',
+        'title': 'The Compound Effect',
+        'author': 'Darren Hardy',
+        'cover': 'assets/images/books/compound_effect.jpg',
+      },
+      {
+        'pillar': 'Reason',
+        'title': 'Start with Why',
+        'author': 'Simon Sinek',
+        'cover': 'assets/images/books/start_with_why.jpg',
+      },
+      {
+        'pillar': 'Energy',
+        'title': 'The TB12 Method',
+        'author': 'Tom Brady',
+        'cover': 'assets/images/books/tb12_method.jpg',
+      },
+      {
+        'pillar': 'Amigos',
+        'title': 'Who Not How',
+        'author': 'Dan Sullivan & Dr. Benjamin Hardy',
+        'cover': 'assets/images/books/who_not_how.jpg',
+      },
+      {
+        'pillar': 'Mindset',
+        'title': 'The 7 Habits of Highly Effective People',
+        'author': 'Stephen R. Covey',
+        'cover': 'assets/images/books/seven_habits.jpg',
+      },
+    ];
+    final now = DateTime.now();
+    final monthsSinceAnchor = (now.year - 2026) * 12 + (now.month - 9);
+    final idx = ((monthsSinceAnchor % 5) + 5) % 5;
+    return {
+      ...booksByCycle[idx],
+      'month': shortMonths[now.month],
+    };
+  }
+
   static Widget _dreamBookClubSpotlightCard(BuildContext context, {required bool hasAccess}) {
+    final activeBook = _getActiveMonthBook();
     return GestureDetector(
       onTap: () {
         if (hasAccess) {
@@ -1347,17 +1409,17 @@ class HomeContentState extends State<HomeContent> {
           color: const Color(0xFF0A1828),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: hasAccess ? AppColors.cyan.withOpacity(0.28) : AppColors.pink.withOpacity(0.25),
+            color: hasAccess ? AppColors.cyan.withValues(alpha: 0.28) : AppColors.pink.withValues(alpha: 0.25),
             width: 1.1,
           ),
           boxShadow: [
             BoxShadow(
-              color: (hasAccess ? AppColors.cyan : AppColors.pink).withOpacity(0.06),
+              color: (hasAccess ? AppColors.cyan : AppColors.pink).withValues(alpha: 0.06),
               blurRadius: 16,
               offset: const Offset(0, 4),
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(0.35),
+              color: Colors.black.withValues(alpha: 0.35),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -1366,7 +1428,7 @@ class HomeContentState extends State<HomeContent> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // 3D Book Cover Artwork
+            // 3D Book Cover Artwork (Active Month)
             Container(
               width: 58,
               height: 84,
@@ -1374,7 +1436,7 @@ class HomeContentState extends State<HomeContent> {
                 borderRadius: BorderRadius.circular(8),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.55),
+                    color: Colors.black.withValues(alpha: 0.55),
                     blurRadius: 8,
                     offset: const Offset(2, 4),
                   ),
@@ -1382,7 +1444,7 @@ class HomeContentState extends State<HomeContent> {
               ),
               clipBehavior: Clip.antiAlias,
               child: Image.asset(
-                'assets/images/books/compound_effect.jpg',
+                activeBook['cover']!,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) => Container(
                   color: const Color(0xFF0E2238),
@@ -1394,7 +1456,7 @@ class HomeContentState extends State<HomeContent> {
             ),
             const SizedBox(width: 16),
 
-            // Book Details & CTA
+            // Book Details & CTA (Active Month)
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1414,7 +1476,7 @@ class HomeContentState extends State<HomeContent> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '•  Destination',
+                          '•  ${activeBook['pillar']} · ${activeBook['month']}',
                           style: AppColors.geistMedium(10.5).copyWith(color: AppColors.textMuted),
                         ),
                       ],
@@ -1422,14 +1484,14 @@ class HomeContentState extends State<HomeContent> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'The Compound Effect',
+                    activeBook['title']!,
                     style: AppColors.soraBold(14).copyWith(color: Colors.white, height: 1.25),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'By Darren Hardy · Jump in to read & discuss',
+                    'By ${activeBook['author']}',
                     style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

@@ -54,8 +54,8 @@ void onBackgroundServiceStart(ServiceInstance service) async {
   const String channelId = 'dream_community_notifications_v2';
   const String channelName = 'D.R.E.A.M. Community Alerts';
 
-  // Run periodic background polling every 12 seconds
-  Timer.periodic(const Duration(seconds: 12), (timer) async {
+  // Run periodic background polling every 60 seconds (avoids duplicate 12s GoDaddy load)
+  Timer.periodic(const Duration(seconds: 60), (timer) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('auth_token');

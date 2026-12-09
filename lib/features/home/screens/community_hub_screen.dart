@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
+import 'package:dream_community_app/core/models/user_model.dart';
 import 'package:dream_community_app/features/home/screens/home_content.dart';
 import 'package:dream_community_app/features/media/screens/media_screen.dart';
 import 'package:dream_community_app/features/journal/screens/journal_screen.dart';
@@ -147,27 +148,12 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
       final prefs = await SharedPreferences.getInstance();
       final userDataStr = prefs.getString('user_data');
       if (userDataStr != null) {
-        final map = jsonDecode(userDataStr);
-        final rawTier = (map['tier'] ?? 'free').toString().toLowerCase().trim();
-        final isNonFreeTier = rawTier.isNotEmpty && rawTier != 'free' && rawTier != 'guest';
-        final isNonJournalTier = isNonFreeTier && rawTier != 'journal';
-        final role = (map['role'] ?? '').toString().toLowerCase();
-        final isAdmin = role == 'admin' || role == 'super_admin' || map['has_admin_access'] == true || map['hasAdminAccess'] == true;
-
-        final hasJournal = map['has_journal_access'] == true ||
-            map['hasJournalAccess'] == true ||
-            isNonFreeTier ||
-            isAdmin;
-        final hasComm = map['has_community_access'] == true ||
-            map['hasCommunityAccess'] == true ||
-            isNonJournalTier ||
-            isAdmin;
-
+        final cachedUser = UserModel.fromJson(jsonDecode(userDataStr) as Map<String, dynamic>);
         if (mounted) {
           setState(() {
-            _hasJournalAccess = hasJournal;
-            _hasCommunityAccess = hasComm;
-            _isAdmin = isAdmin;
+            _hasJournalAccess = cachedUser.hasJournalAccess;
+            _hasCommunityAccess = cachedUser.hasCommunityAccess;
+            _isAdmin = cachedUser.isAdmin;
           });
         }
       }
@@ -177,15 +163,10 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
     try {
       final user = await AuthService().getCurrentUser();
       if (user != null && mounted) {
-        final rawTier = (user.tier ?? 'free').toLowerCase().trim();
-        final isNonFreeTier = rawTier.isNotEmpty && rawTier != 'free' && rawTier != 'guest';
-        final isNonJournalTier = isNonFreeTier && rawTier != 'journal';
-        final isAdmin = user.isAdmin;
-
         setState(() {
-          _hasJournalAccess = user.hasJournalAccess || isNonFreeTier || isAdmin;
-          _hasCommunityAccess = user.hasCommunityAccess || isNonJournalTier || isAdmin;
-          _isAdmin = isAdmin;
+          _hasJournalAccess = user.hasJournalAccess;
+          _hasCommunityAccess = user.hasCommunityAccess;
+          _isAdmin = user.isAdmin;
         });
       }
     } catch (_) {}

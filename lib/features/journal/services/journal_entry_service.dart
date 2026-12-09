@@ -1,23 +1,41 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:dream_community_app/core/api/dio_client.dart';
 import 'package:dream_community_app/core/models/journal_entry_model.dart';
 
 class PickedMediaFile {
-  final List<int> bytes;
+  final String? filePath;
+  final List<int>? bytes;
   final String fileName;
   final bool isVideo;
   final String fieldName;
 
   PickedMediaFile({
-    required this.bytes,
+    this.filePath,
+    this.bytes,
     required this.fileName,
     this.isVideo = false,
     this.fieldName = 'dream',
   });
 }
 
+class SingleMediaUploadResult {
+  final int entryId;
+  final JournalEntryMediaModel media;
+
+  SingleMediaUploadResult({
+    required this.entryId,
+    required this.media,
+  });
+}
+
 class JournalEntryService {
   final Dio _dio = DioClient().dio;
+
+  static final Options _uploadOptions = Options(
+    sendTimeout: const Duration(minutes: 5),
+    receiveTimeout: const Duration(minutes: 2),
+  );
 
   Future<List<JournalEntryModel>> getEntries({String? search, String? filter}) async {
     try {
@@ -34,7 +52,7 @@ class JournalEntryService {
       }
       return [];
     } catch (e) {
-      print('[JournalEntryService Error] $e');
+      debugPrint('[JournalEntryService Error] $e');
       return [];
     }
   }
@@ -44,8 +62,58 @@ class JournalEntryService {
       final response = await _dio.post('/user/journals/$id/favorite');
       return response.data['success'] == true;
     } catch (e) {
-      print('[JournalEntryService toggleFavorite error] $e');
+      debugPrint('[JournalEntryService toggleFavorite error] $e');
       return false;
+    }
+  }
+
+  /// Upload a single compressed photo/video immediately on pick (disk-streamed, zero RAM OOM).
+  Future<SingleMediaUploadResult?> uploadSingleMedia({
+    int? entryId,
+    required String entryDate,
+    required String fieldName,
+    required String filePath,
+    required String fileName,
+    void Function(int sent, int total)? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final multipart = await MultipartFile.fromFile(
+        filePath,
+        filename: fileName,
+      );
+
+      final formData = FormData.fromMap({
+        if (entryId != null) 'entry_id': entryId,
+        'entry_date': entryDate,
+        'field_name': fieldName,
+        'file': multipart,
+      });
+
+      final response = await _dio.post(
+        '/user/journals/upload-media',
+        data: formData,
+        options: _uploadOptions,
+        onSendProgress: onSendProgress,
+        cancelToken: cancelToken,
+      );
+
+      final data = response.data;
+      if (data is Map && data['success'] == true && data['media'] is Map) {
+        final returnedEntryId = data['entry_id'] is int
+            ? data['entry_id'] as int
+            : int.tryParse(data['entry_id']?.toString() ?? '0') ?? (entryId ?? 0);
+        return SingleMediaUploadResult(
+          entryId: returnedEntryId,
+          media: JournalEntryMediaModel.fromJson(
+            Map<String, dynamic>.from(data['media'] as Map),
+          ),
+        );
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[JournalEntryService uploadSingleMedia error] $e');
+      return null;
     }
   }
 
@@ -75,7 +143,11 @@ class JournalEntryService {
         final files = <MultipartFile>[];
         for (var i = 0; i < mediaFiles.length; i++) {
           final item = mediaFiles[i];
-          files.add(MultipartFile.fromBytes(item.bytes, filename: item.fileName));
+          if (item.filePath != null && item.filePath!.isNotEmpty) {
+            files.add(await MultipartFile.fromFile(item.filePath!, filename: item.fileName));
+          } else if (item.bytes != null) {
+            files.add(MultipartFile.fromBytes(item.bytes!, filename: item.fileName));
+          }
           mapData['media_fields[$i]'] = item.fieldName;
         }
         mapData['media[]'] = files;
@@ -85,6 +157,7 @@ class JournalEntryService {
       final response = await _dio.post(
         '/user/journals',
         data: formData,
+        options: _uploadOptions,
         onSendProgress: onSendProgress,
       );
 
@@ -94,7 +167,7 @@ class JournalEntryService {
       }
       return null;
     } catch (e) {
-      print('[JournalEntryService create error] $e');
+      debugPrint('[JournalEntryService create error] $e');
       return null;
     }
   }
@@ -128,14 +201,18 @@ class JournalEntryService {
         final files = <MultipartFile>[];
         for (var i = 0; i < mediaFiles.length; i++) {
           final item = mediaFiles[i];
-          files.add(MultipartFile.fromBytes(item.bytes, filename: item.fileName));
+          if (item.filePath != null && item.filePath!.isNotEmpty) {
+            files.add(await MultipartFile.fromFile(item.filePath!, filename: item.fileName));
+          } else if (item.bytes != null) {
+            files.add(MultipartFile.fromBytes(item.bytes!, filename: item.fileName));
+          }
           mapData['media_fields[$i]'] = item.fieldName;
         }
         mapData['media[]'] = files;
       }
 
       if (deleteMediaIds != null && deleteMediaIds.isNotEmpty) {
-        for (var i = 0; i < deleteMediaIds.length; i++) {
+        for (int i = 0; i < deleteMediaIds.length; i++) {
           mapData['delete_media_ids[$i]'] = deleteMediaIds[i];
         }
       }
@@ -144,6 +221,7 @@ class JournalEntryService {
       final response = await _dio.post(
         '/user/journals/$id',
         data: formData,
+        options: _uploadOptions,
         onSendProgress: onSendProgress,
       );
 
@@ -153,7 +231,7 @@ class JournalEntryService {
       }
       return null;
     } catch (e) {
-      print('[JournalEntryService update error] $e');
+      debugPrint('[JournalEntryService update error] $e');
       return null;
     }
   }
@@ -163,7 +241,7 @@ class JournalEntryService {
       final response = await _dio.delete('/user/journals/$id');
       return response.data['success'] == true;
     } catch (e) {
-      print('[JournalEntryService delete error] $e');
+      debugPrint('[JournalEntryService delete error] $e');
       return false;
     }
   }

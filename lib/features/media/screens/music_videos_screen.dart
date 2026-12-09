@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/music_video_model.dart';
+import 'package:dream_community_app/core/models/user_model.dart';
+import 'package:dream_community_app/features/auth/services/auth_service.dart';
 import 'package:dream_community_app/features/media/services/music_video_service.dart';
 import 'package:dream_community_app/shared/widgets/skeleton.dart';
 import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
+import 'package:dream_community_app/shared/widgets/tier_lock_modal.dart';
 import 'package:dream_community_app/shared/widgets/video_detail_screen.dart';
 
 class MusicVideosScreen extends StatefulWidget {
@@ -17,6 +20,13 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
   bool _isLoading = true;
   List<MusicVideoModel> _videos = [];
   String _searchQuery = '';
+  UserModel? _user;
+
+  bool get _isCommunityMember =>
+      _user != null && (_user!.hasCommunityAccess || _user!.hasAdminAccess);
+
+  bool _isLockedForGuest(MusicVideoModel video) =>
+      video.isEarlyAccessWindow && !_isCommunityMember;
 
   @override
   void initState() {
@@ -33,18 +43,39 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
   }
 
   Future<void> _loadData() async {
-    final data = await MusicVideoService().getMusicVideos();
+    final results = await Future.wait([
+      MusicVideoService().getMusicVideos(),
+      AuthService().getCurrentUser(),
+    ]);
+    final data = List<MusicVideoModel>.from(results[0] as List<MusicVideoModel>);
+    final user = results[1] as UserModel?;
+
+    // Strict latest-to-oldest sorting (newest release first)
+    data.sort((a, b) {
+      final cmp = b.releaseDate.compareTo(a.releaseDate);
+      return cmp != 0 ? cmp : b.id.compareTo(a.id);
+    });
+
+    // Silently prefetch thumbnails into persistent disk cache
+    DreamNetworkImage.prefetchAll(data.map((v) => v.thumbnailUrl));
+
     if (mounted) {
       setState(() {
         _videos = data;
+        _user = user;
         _isLoading = false;
       });
     }
   }
 
   void _openPlayer(MusicVideoModel selected, List<MusicVideoModel> all) {
+    if (_isLockedForGuest(selected)) {
+      TierLockModal.show(context, featureName: '3-Day Early Access');
+      return;
+    }
+
     final moreVideos = all
-        .where((v) => v.id != selected.id)
+        .where((v) => v.id != selected.id && !_isLockedForGuest(v))
         .map((v) => {
               'id': v.id,
               'title': v.title,
@@ -139,22 +170,65 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
                             fit: StackFit.expand,
                             children: [
                               _buildThumbnail(featured.thumbnailUrl),
+                              if (_isLockedForGuest(featured))
+                                Container(color: Colors.black.withValues(alpha: 0.45)),
                               Center(
                                 child: Container(
                                   width: isSmallScreen ? 46 : 52,
                                   height: isSmallScreen ? 46 : 52,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: Colors.black.withValues(alpha: 0.6),
-                                    border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    border: Border.all(
+                                      color: _isLockedForGuest(featured)
+                                          ? AppColors.cyan.withValues(alpha: 0.5)
+                                          : Colors.white.withValues(alpha: 0.15),
+                                    ),
                                   ),
-                                  child: const Icon(
-                                    Icons.play_arrow_rounded,
+                                  child: Icon(
+                                    _isLockedForGuest(featured)
+                                        ? Icons.lock_rounded
+                                        : Icons.play_arrow_rounded,
                                     color: AppColors.cyan,
-                                    size: 28,
+                                    size: _isLockedForGuest(featured) ? 22 : 28,
                                   ),
                                 ),
                               ),
+                              if (featured.isEarlyAccessWindow)
+                                Positioned(
+                                  top: 10,
+                                  left: 10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.78),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: AppColors.cyan.withValues(alpha: 0.5)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _isLockedForGuest(featured)
+                                              ? Icons.lock_outline_rounded
+                                              : Icons.bolt_rounded,
+                                          size: 11,
+                                          color: AppColors.cyan,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _isLockedForGuest(featured)
+                                              ? 'EARLY ACCESS • ${featured.earlyAccessCountdownLabel}'
+                                              : 'MEMBER EARLY ACCESS',
+                                          style: AppColors.geistBold(9).copyWith(
+                                            color: AppColors.cyan,
+                                            letterSpacing: 0.8,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -313,6 +387,7 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
   }
 
   Widget _musicVideoCard(MusicVideoModel item, bool isSmallScreen, List<MusicVideoModel> all) {
+    final isLocked = _isLockedForGuest(item);
     return GestureDetector(
       onTap: () => _openPlayer(item, all),
       child: Container(
@@ -321,7 +396,9 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
         decoration: BoxDecoration(
           color: AppColors.surface, // Solid 30% surface, zero gradient!
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.surfaceBorder),
+          border: Border.all(
+            color: isLocked ? AppColors.cyan.withValues(alpha: 0.25) : AppColors.surfaceBorder,
+          ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -341,16 +418,26 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
                       fit: StackFit.expand,
                       children: [
                         _buildThumbnail(item.thumbnailUrl),
+                        if (isLocked)
+                          Container(color: Colors.black.withValues(alpha: 0.45)),
                         Center(
                           child: Container(
                             width: 28,
                             height: 28,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Colors.black.withValues(alpha: 0.6),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                              color: Colors.black.withValues(alpha: 0.65),
+                              border: Border.all(
+                                color: isLocked
+                                    ? AppColors.cyan.withValues(alpha: 0.5)
+                                    : Colors.white.withValues(alpha: 0.15),
+                              ),
                             ),
-                            child: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 16),
+                            child: Icon(
+                              isLocked ? Icons.lock_rounded : Icons.play_arrow_rounded,
+                              color: AppColors.cyan,
+                              size: isLocked ? 14 : 16,
+                            ),
                           ),
                         ),
                       ],
@@ -365,6 +452,18 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (item.isEarlyAccessWindow) ...[
+                    Text(
+                      isLocked
+                          ? 'EARLY ACCESS • ${item.earlyAccessCountdownLabel}'
+                          : 'MEMBER EARLY ACCESS',
+                      style: AppColors.geistBold(8.5).copyWith(
+                        color: AppColors.cyan,
+                        letterSpacing: 0.9,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                  ],
                   Text(
                     item.title,
                     style: AppColors.soraBold(isSmallScreen ? 13 : 14).copyWith(

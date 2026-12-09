@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/models/journal_entry_model.dart';
+import 'package:dream_community_app/features/journal/widgets/journal_video_thumbnail.dart';
 
 /// Full-screen Interactive Media Gallery Viewer with swipe left/right gesture
 class JournalMediaGalleryViewer extends StatefulWidget {
@@ -131,10 +132,12 @@ class _JournalMediaGalleryViewerState extends State<JournalMediaGalleryViewer> {
                     return _GalleryVideoSlide(
                       videoUrl: media.fileUrl,
                       isActive: _currentIndex == index,
+                      hasMultiple: hasMultiple,
                     );
                   } else {
                     return _GalleryImageSlide(
                       imageUrl: media.fileUrl,
+                      hasMultiple: hasMultiple,
                     );
                   }
                 },
@@ -308,12 +311,9 @@ class _JournalMediaGalleryViewerState extends State<JournalMediaGalleryViewer> {
                             alignment: Alignment.center,
                             children: [
                               isVid
-                                  ? Container(
-                                      color: const Color(0xFF0F172A),
-                                      child: const Center(
-                                        child: Icon(Icons.play_circle_fill_rounded,
-                                            color: AppColors.cyan, size: 22),
-                                      ),
+                                  ? JournalVideoThumbnail(
+                                      videoUrl: item.fileUrl,
+                                      playIconSize: 16,
                                     )
                                   : Image.network(
                                       item.fileUrl,
@@ -358,11 +358,15 @@ class _JournalMediaGalleryViewerState extends State<JournalMediaGalleryViewer> {
   }
 }
 
-/// Image Slide with Interactive Pinch-to-Zoom
+/// Image Slide with Native Orientation & Interactive Pinch-to-Zoom
 class _GalleryImageSlide extends StatefulWidget {
   final String imageUrl;
+  final bool hasMultiple;
 
-  const _GalleryImageSlide({required this.imageUrl});
+  const _GalleryImageSlide({
+    required this.imageUrl,
+    this.hasMultiple = false,
+  });
 
   @override
   State<_GalleryImageSlide> createState() => _GalleryImageSlideState();
@@ -387,44 +391,47 @@ class _GalleryImageSlideState extends State<_GalleryImageSlide> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onDoubleTap: _onDoubleTap,
-      child: Center(
+    return Padding(
+      padding: EdgeInsets.fromLTRB(0, 56, 0, widget.hasMultiple ? 80 : 16),
+      child: GestureDetector(
+        onDoubleTap: _onDoubleTap,
         child: InteractiveViewer(
           transformationController: _transformController,
           minScale: 0.8,
           maxScale: 4.5,
-          child: Image.network(
-            widget.imageUrl,
-            fit: BoxFit.contain,
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return Center(
-                child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: CircularProgressIndicator(
-                    color: AppColors.cyan,
-                    strokeWidth: 2.5,
-                    value: loadingProgress.expectedTotalBytes != null
-                        ? loadingProgress.cumulativeBytesLoaded /
-                            loadingProgress.expectedTotalBytes!
-                        : null,
+          child: SizedBox.expand(
+            child: Image.network(
+              widget.imageUrl,
+              fit: BoxFit.contain,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return Center(
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: CircularProgressIndicator(
+                      color: AppColors.cyan,
+                      strokeWidth: 2.5,
+                      value: loadingProgress.expectedTotalBytes != null
+                          ? loadingProgress.cumulativeBytesLoaded /
+                              loadingProgress.expectedTotalBytes!
+                          : null,
+                    ),
                   ),
+                );
+              },
+              errorBuilder: (context, error, stackTrace) => Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.broken_image_rounded, size: 56, color: Colors.white54),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Failed to load image',
+                      style: AppColors.geistMedium(12).copyWith(color: Colors.white54),
+                    ),
+                  ],
                 ),
-              );
-            },
-            errorBuilder: (context, error, stackTrace) => Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.broken_image_rounded, size: 56, color: Colors.white54),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Failed to load image',
-                    style: AppColors.geistMedium(12).copyWith(color: Colors.white54),
-                  ),
-                ],
               ),
             ),
           ),
@@ -434,14 +441,16 @@ class _GalleryImageSlideState extends State<_GalleryImageSlide> {
   }
 }
 
-/// Video Slide with In-Gallery Player
+/// Video Slide with True Native Orientation (Portrait / Landscape / Square)
 class _GalleryVideoSlide extends StatefulWidget {
   final String videoUrl;
   final bool isActive;
+  final bool hasMultiple;
 
   const _GalleryVideoSlide({
     required this.videoUrl,
     required this.isActive,
+    this.hasMultiple = false,
   });
 
   @override
@@ -451,11 +460,7 @@ class _GalleryVideoSlide extends StatefulWidget {
 class _GalleryVideoSlideState extends State<_GalleryVideoSlide> {
   late final Player _player;
   late final VideoController _controller;
-  double _aspectRatio = 16 / 9;
-  StreamSubscription<int?>? _widthSub;
-  StreamSubscription<int?>? _heightSub;
-  int _videoW = 0;
-  int _videoH = 0;
+  StreamSubscription<bool>? _playingSub;
   bool _isPlaying = false;
 
   @override
@@ -469,21 +474,7 @@ class _GalleryVideoSlideState extends State<_GalleryVideoSlide> {
       ),
     );
 
-    _widthSub = _player.stream.width.listen((w) {
-      if (w != null && w > 0) {
-        _videoW = w;
-        _updateAspectRatio();
-      }
-    });
-
-    _heightSub = _player.stream.height.listen((h) {
-      if (h != null && h > 0) {
-        _videoH = h;
-        _updateAspectRatio();
-      }
-    });
-
-    _player.stream.playing.listen((playing) {
+    _playingSub = _player.stream.playing.listen((playing) {
       if (mounted) setState(() => _isPlaying = playing);
     });
 
@@ -499,60 +490,50 @@ class _GalleryVideoSlideState extends State<_GalleryVideoSlide> {
     }
   }
 
-  void _updateAspectRatio() {
-    if (_videoW > 0 && _videoH > 0 && mounted) {
-      setState(() => _aspectRatio = _videoW / _videoH);
-    }
-  }
-
   @override
   void dispose() {
-    _widthSub?.cancel();
-    _heightSub?.cancel();
-    _player.dispose();
+    _playingSub?.cancel();
+    _safeDisposePlayer(_player);
     super.dispose();
+  }
+
+  static Future<void> _safeDisposePlayer(Player player) async {
+    try {
+      await player.stop();
+      await Future.delayed(const Duration(milliseconds: 150));
+      await player.dispose();
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.6),
-              blurRadius: 20,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(8, 56, 8, widget.hasMultiple ? 80 : 16),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: Video(
+              controller: _controller,
+              fit: BoxFit.contain,
+              fill: Colors.transparent,
+              controls: MaterialVideoControls,
             ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: AspectRatio(
-          aspectRatio: _aspectRatio,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Video(
-                controller: _controller,
-                controls: MaterialVideoControls,
-              ),
-              if (!_isPlaying)
-                GestureDetector(
-                  onTap: () => _player.play(),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.cyan, width: 2),
-                    ),
-                    child: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 40),
-                  ),
-                ),
-            ],
           ),
-        ),
+          if (!_isPlaying)
+            GestureDetector(
+              onTap: () => _player.play(),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.cyan, width: 2),
+                ),
+                child: const Icon(Icons.play_arrow_rounded, color: AppColors.cyan, size: 40),
+              ),
+            ),
+        ],
       ),
     );
   }
