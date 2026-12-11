@@ -26,6 +26,9 @@ import 'package:dream_community_app/features/merch/screens/product_detail_screen
 import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
 import 'package:dream_community_app/shared/widgets/video_detail_screen.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
+import 'package:dream_community_app/core/route/app_routes.dart';
+import 'package:dream_community_app/features/newsletter/services/newsletter_service.dart';
+import 'package:dream_community_app/features/newsletter/screens/newsletter_screen.dart';
 
 class HomeContent extends StatefulWidget {
   final VoidCallback? onProfileTap;
@@ -55,6 +58,8 @@ class HomeContentState extends State<HomeContent> {
   bool _activityLoading = true;
   bool _eventLoading = true;
   bool _journalLoading = true;
+  NewsletterEditionModel? _latestNewsletter;
+  bool _newsletterLoading = true;
 
   @override
   void initState() {
@@ -179,6 +184,21 @@ class HomeContentState extends State<HomeContent> {
       }
     }).catchError((_) {
       if (mounted) setState(() => _merchLoading = false);
+    });
+
+    NewsletterService().fetchEditions().then((editions) {
+      if (mounted) {
+        final latest = editions.isNotEmpty ? editions.first : null;
+        setState(() {
+          _latestNewsletter = latest;
+          _newsletterLoading = false;
+        });
+        if (latest != null) {
+          DreamNetworkImage.prefetchAll([latest.coverUrl, ...latest.imageUrls.take(2)]);
+        }
+      }
+    }).catchError((_) {
+      if (mounted) setState(() => _newsletterLoading = false);
     });
 
     ActivityService().getActivities().then((activities) {
@@ -435,6 +455,17 @@ class HomeContentState extends State<HomeContent> {
                   ),
                 ),
               ),
+
+              // Weekly Newsletter Spotlight Card (Guest Home Screen only — 100% Free to All)
+              if (!isAdmin)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                    child: _newsletterLoading
+                        ? const SkeletonHomeEventCard()
+                        : _newsletterSpotlightCard(context, _latestNewsletter),
+                  ),
+                ),
 
               // Dedicated D.R.E.A.M. Book Club Spotlight Card (Only visible for VIP Community members)
               if (hasCommunityAccess || _user?.hasBookClubAccess == true)
@@ -1506,6 +1537,146 @@ class HomeContentState extends State<HomeContent> {
                       const SizedBox(width: 4),
                       Icon(
                         hasAccess ? Icons.arrow_forward_rounded : Icons.lock_outline_rounded,
+                        color: AppColors.cyan,
+                        size: 13,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _newsletterSpotlightCard(
+    BuildContext context,
+    NewsletterEditionModel? edition,
+  ) {
+    final hasCover = edition?.coverUrl != null && edition!.coverUrl!.trim().isNotEmpty;
+    final pageCount = edition?.imageUrls.length ?? 0;
+
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          AppRoutes.minimalistTransition(const NewsletterScreen()),
+        );
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A1828),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: AppColors.cyan.withValues(alpha: 0.25),
+            width: 1.1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.cyan.withValues(alpha: 0.06),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.35),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Newsletter Cover Image (or Minimalist Icon Fallback)
+            Container(
+              width: 58,
+              height: 78,
+              decoration: BoxDecoration(
+                color: const Color(0xFF0E2238),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 8,
+                    offset: const Offset(2, 4),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: hasCover
+                  ? DreamNetworkImage(
+                      imageUrl: edition.coverUrl,
+                      fit: BoxFit.cover,
+                      cacheWidth: 240,
+                      placeholder: (_) => const Center(
+                        child: Icon(Icons.newspaper_rounded, color: AppColors.cyan, size: 24),
+                      ),
+                    )
+                  : const Center(
+                      child: Icon(Icons.newspaper_rounded, color: AppColors.cyan, size: 26),
+                    ),
+            ),
+            const SizedBox(width: 16),
+
+            // Newsletter Details & Free CTA
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        Text(
+                          'NEWSLETTER',
+                          style: AppColors.geistBold(10).copyWith(
+                            color: AppColors.cyan,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        if (edition != null && edition.issueDateLabel.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '•  ${edition.issueDateLabel}',
+                            style: AppColors.geistMedium(10.5).copyWith(color: AppColors.textMuted),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    edition?.title ?? 'D.R.E.A.M. Newsletter',
+                    style: AppColors.soraBold(14).copyWith(color: Colors.white, height: 1.25),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (pageCount > 1) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '$pageCount pages',
+                      style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        'Read Newsletter',
+                        style: AppColors.soraBold(11.5).copyWith(color: AppColors.cyan),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
                         color: AppColors.cyan,
                         size: 13,
                       ),

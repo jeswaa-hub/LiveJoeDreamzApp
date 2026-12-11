@@ -36,6 +36,7 @@ class ApiEndpoints {
 
   // Newsletter
   static const String newsletterSubscribe = '/newsletter/subscribe';
+  static const String newsletterEditions = '/newsletters';
 
   // Community Tier
   static const String communityTier = '/tier';
