@@ -11,9 +11,11 @@ import 'package:dream_community_app/features/admin/widgets/admin_dashboard_skele
 import 'package:dream_community_app/features/admin/widgets/admin_user_roles_sheet.dart';
 import 'package:dream_community_app/features/admin/widgets/time_tracker_workspace_view.dart';
 import 'package:dream_community_app/features/journal/screens/journal_screen.dart';
+import 'package:dream_community_app/features/media/screens/media_screen.dart';
 import 'package:dream_community_app/features/profile/screens/profile_screen.dart';
 import 'package:dream_community_app/shared/widgets/curved_bubble_nav_bar.dart';
 import 'package:dream_community_app/features/auth/services/auth_service.dart';
+import 'package:dream_community_app/core/services/quick_actions_service.dart';
 
 enum _AdminTabKey { dashboard, tracker, roles, journal }
 
@@ -53,12 +55,60 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _liveTicker = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
+    QuickActionsService.instance.pendingAction.addListener(_onQuickActionTriggered);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onQuickActionTriggered();
+    });
   }
 
   @override
   void dispose() {
+    QuickActionsService.instance.pendingAction.removeListener(_onQuickActionTriggered);
     _liveTicker?.cancel();
     super.dispose();
+  }
+
+  Future<void> _onQuickActionTriggered() async {
+    if (!mounted) return;
+    final action = QuickActionsService.instance.consumeAction();
+    if (action == null || action.isEmpty) return;
+
+    Navigator.of(context).popUntil((route) => route.isFirst);
+
+    switch (action) {
+      case QuickActionsService.actionNewJournal:
+        _switchToTabKey(_AdminTabKey.journal);
+        await Future.delayed(const Duration(milliseconds: 140));
+        if (mounted) {
+          _journalKey.currentState?.openNewEntryFromShortcut();
+        }
+        break;
+      case QuickActionsService.actionBookClub:
+        Navigator.of(context).pushNamed('/book-club');
+        break;
+      case QuickActionsService.actionWatchMedia:
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              backgroundColor: AppColors.background,
+              appBar: AppBar(
+                backgroundColor: AppColors.background,
+                elevation: 0,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+                title: Text('Media', style: AppColors.soraBold(16)),
+              ),
+              body: const MediaScreen(),
+            ),
+          ),
+        );
+        break;
+      case QuickActionsService.actionNotifications:
+        Navigator.of(context).pushNamed('/notifications');
+        break;
+    }
   }
 
   Future<void> _loadCurrentUser() async {

@@ -52,9 +52,11 @@ class CommentService {
         }),
       );
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 201 || response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return data['data'];
+        if (data is Map && data['data'] is Map) {
+          return Map<String, dynamic>.from(data['data']);
+        }
       }
       return null;
     } catch (e) {

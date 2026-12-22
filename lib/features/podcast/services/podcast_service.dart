@@ -32,6 +32,25 @@ class PodcastService {
     }
   }
 
+  Future<Set<String>> getBlockedMondays() async {
+    try {
+      final response = await _dio.get(
+        ApiEndpoints.podcastBlockedMondays,
+        queryParameters: {'_t': DateTime.now().millisecondsSinceEpoch},
+      );
+      final raw = response.data;
+      if (raw is Map && raw['blocked_dates'] is List) {
+        return (raw['blocked_dates'] as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<Map<String, dynamic>> submitApplication({
     required String fullName,
     required String email,

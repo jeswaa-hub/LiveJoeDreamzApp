@@ -7,16 +7,19 @@ import 'package:dream_community_app/core/theme/app_theme.dart';
 import 'package:dream_community_app/core/widgets/dream_toast.dart';
 import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
 import 'package:dream_community_app/shared/services/comment_service.dart';
+import 'package:dream_community_app/features/auth/services/auth_service.dart';
+import 'package:dream_community_app/features/media/services/music_video_service.dart';
 import 'package:dream_community_app/features/podcast/services/podcast_service.dart';
 import 'package:dream_community_app/features/activities/services/activity_service.dart';
 import 'package:dream_community_app/features/journal/services/journal_service.dart';
-import 'package:dream_community_app/core/route/app_routes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class VideoDetailScreen extends StatefulWidget {
   final String title;
   final String subtitle;
+  final String? description;
   final String videoUrl;
+  final String? captionsUrl;
   final String? thumbnailUrl;
   final List<Map<String, dynamic>>? moreVideos;
   final String videoType;
@@ -26,7 +29,9 @@ class VideoDetailScreen extends StatefulWidget {
     super.key,
     required this.title,
     required this.subtitle,
+    this.description,
     required this.videoUrl,
+    this.captionsUrl,
     this.thumbnailUrl,
     this.moreVideos,
     required this.videoType,
@@ -46,6 +51,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   bool _isInitialized = false;
   bool _hasError = false;
   String? _errorMsg;
+  int _loadGeneration = 0;
   bool _isLiked = false;
   int _likeCount = 0;
   final _scrollController = ScrollController();
@@ -53,8 +59,26 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<dynamic>? _errorSub;
 
+  late String _title;
+  late String _subtitle;
+  String? _description;
+  late String _videoUrl;
+  String? _captionsUrl;
+  String? _thumbnailUrl;
+  late String _videoType;
+  late int _videoId;
+
   List<Map<String, dynamic>> _comments = [];
+  List<Map<String, dynamic>> _playlist = [];
+  int _currentIndex = -1;
   List<Map<String, dynamic>> _moreVideosList = [];
+  final ValueNotifier<({bool hasPrev, bool hasNext})> _navState =
+      ValueNotifier((hasPrev: false, hasNext: false));
+  final ValueNotifier<bool> _captionsEnabled = ValueNotifier<bool>(false);
+  final ValueNotifier<double> _playbackSpeed = ValueNotifier<double>(1.0);
+  static const List<double> _speedOptions = [1.0, 1.2, 1.5, 2.0];
+  String? _fetchedDescription;
+  bool _isCaptionExpanded = false;
   String? _token;
   final _commentController = TextEditingController();
   bool _isPostingComment = false;
@@ -62,6 +86,15 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   @override
   void initState() {
     super.initState();
+    _title = widget.title;
+    _subtitle = widget.subtitle;
+    _description = widget.description;
+    _videoUrl = widget.videoUrl;
+    _captionsUrl = widget.captionsUrl;
+    _thumbnailUrl = widget.thumbnailUrl;
+    _videoType = widget.videoType;
+    _videoId = widget.videoId;
+
     _likePulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -71,8 +104,24 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
 
     if (widget.moreVideos != null && widget.moreVideos!.isNotEmpty) {
       _moreVideosList = widget.moreVideos!
-          .where((v) => (v['videoType'] ?? '').toString().toLowerCase() == widget.videoType.toLowerCase())
+          .map((v) => {
+                'title': v['title'] ?? '',
+                'subtitle': v['subtitle'] ?? '',
+                'description': v['description'],
+                'videoUrl': v['videoUrl'] ?? v['video_url'] ?? '',
+                'captionsUrl': v['captionsUrl'] ?? v['captions_url'],
+                'thumbnailUrl': v['thumbnailUrl'] ?? v['thumbnail_url'],
+                'videoType': v['videoType'] ?? _videoType,
+                'videoId': v['videoId'] ?? v['id'] ?? 0,
+              })
+          .where((v) => (v['videoType'] ?? '').toString().toLowerCase() == _videoType.toLowerCase())
           .toList();
+      _playlist = [
+        _currentVideoMap(),
+        ..._moreVideosList.where((v) => v['videoId'] != _videoId),
+      ];
+      _currentIndex = 0;
+      _syncNavState();
     }
 
     // Fast-start 8MB streaming buffer (tuned for GoDaddy shared hosting, ~3-5s start)
@@ -104,6 +153,223 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     } catch (_) {}
   }
 
+  Map<String, dynamic> _currentVideoMap() => {
+        'title': _title,
+        'subtitle': _subtitle,
+        'description': _description ?? _fetchedDescription,
+        'videoUrl': _videoUrl,
+        'captionsUrl': _captionsUrl,
+        'thumbnailUrl': _thumbnailUrl,
+        'videoType': _videoType,
+        'videoId': _videoId,
+      };
+
+  void _syncNavState() {
+    final hasPrev = _currentIndex > 0 && _playlist.length > 1;
+    final hasNext =
+        (_currentIndex >= 0 && _currentIndex < _playlist.length - 1) ||
+            (_currentIndex < 0 && _moreVideosList.isNotEmpty);
+    _navState.value = (hasPrev: hasPrev, hasNext: hasNext);
+  }
+
+  Future<void> _applySubtitleTrackState(bool enabled, {bool userInitiated = false}) async {
+    try {
+      if (enabled) {
+        final resolvedCaptions = ApiConfig.resolveUrl(_captionsUrl);
+        if (resolvedCaptions != null && resolvedCaptions.trim().isNotEmpty) {
+          await _player.setSubtitleTrack(
+            SubtitleTrack.uri(resolvedCaptions.trim()),
+          );
+          return;
+        }
+        final tracks = _player.state.tracks.subtitle
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
+        if (tracks.isNotEmpty) {
+          await _player.setSubtitleTrack(tracks.first);
+          return;
+        }
+        if (userInitiated && mounted) {
+          _captionsEnabled.value = false;
+          DreamToast.info(context, 'No captions available for this video yet.');
+        }
+      } else {
+        await _player.setSubtitleTrack(SubtitleTrack.no());
+      }
+    } catch (_) {}
+  }
+
+  void _toggleCaptions() {
+    final next = !_captionsEnabled.value;
+    _captionsEnabled.value = next;
+    _applySubtitleTrackState(next, userInitiated: true);
+  }
+
+  String _formatSpeedLabel(double speed) {
+    if (speed == 1.0) return '1x';
+    if (speed == 2.0) return '2x';
+    return '${speed}x';
+  }
+
+  Future<void> _setPlaybackSpeed(double speed) async {
+    _playbackSpeed.value = speed;
+    try {
+      await _player.setRate(speed);
+    } catch (_) {}
+  }
+
+  void _showSpeedPicker(BuildContext pickerContext) {
+    showModalBottomSheet<void>(
+      context: pickerContext,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return ValueListenableBuilder<double>(
+          valueListenable: _playbackSpeed,
+          builder: (_, currentSpeed, _) {
+            return Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF0A1929),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                border: Border(
+                  top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.speed_rounded, color: AppColors.cyan, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Playback Speed',
+                            style: AppColors.soraBold(15).copyWith(color: Colors.white),
+                          ),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () => Navigator.pop(sheetCtx),
+                            child: const Icon(Icons.close_rounded, color: AppColors.textMuted, size: 20),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      ..._speedOptions.map((speed) {
+                        final isSelected = (currentSpeed - speed).abs() < 0.01;
+                        final label = speed == 1.0 ? '1x  (Normal)' : _formatSpeedLabel(speed);
+                        return GestureDetector(
+                          onTap: () {
+                            _setPlaybackSpeed(speed);
+                            Navigator.pop(sheetCtx);
+                          },
+                          behavior: HitTestBehavior.opaque,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? AppColors.cyan.withValues(alpha: 0.14)
+                                  : const Color(0xFF051424),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isSelected
+                                    ? AppColors.cyan.withValues(alpha: 0.65)
+                                    : Colors.white.withValues(alpha: 0.06),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(
+                                  label,
+                                  style: AppColors.soraBold(13.5).copyWith(
+                                    color: isSelected ? AppColors.cyan : Colors.white,
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (isSelected)
+                                  const Icon(Icons.check_rounded, color: AppColors.cyan, size: 18),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _playPreviousVideo() {
+    if (_currentIndex > 0 && _currentIndex - 1 < _playlist.length) {
+      _switchToVideo(_playlist[_currentIndex - 1]);
+    }
+  }
+
+  void _playNextVideo() {
+    if (_currentIndex >= 0 && _currentIndex + 1 < _playlist.length) {
+      _switchToVideo(_playlist[_currentIndex + 1]);
+    } else if (_moreVideosList.isNotEmpty) {
+      _switchToVideo(_moreVideosList.first);
+    }
+  }
+
+  Future<void> _switchToVideo(Map<String, dynamic> video, {bool scrollToTop = false}) async {
+    final nextId = video['videoId'] ?? video['id'] ?? _videoId;
+    final nextType = (video['videoType'] ?? _videoType).toString();
+    final idx = _playlist.indexWhere((v) =>
+        v['videoId'] == nextId &&
+        (v['videoType'] ?? '').toString().toLowerCase() == nextType.toLowerCase());
+
+    if (!mounted) return;
+    setState(() {
+      _title = (video['title'] ?? '').toString();
+      _subtitle = (video['subtitle'] ?? '').toString();
+      _description = video['description']?.toString();
+      _fetchedDescription = _description;
+      _videoUrl = (video['videoUrl'] ?? video['video_url'] ?? '').toString();
+      _captionsUrl = (video['captionsUrl'] ?? video['captions_url'])?.toString();
+      _thumbnailUrl = (video['thumbnailUrl'] ?? video['thumbnail_url'])?.toString();
+      _videoType = nextType;
+      _videoId = nextId is int ? nextId : int.tryParse(nextId.toString()) ?? _videoId;
+      _isInitialized = false;
+      _hasError = false;
+      _errorMsg = null;
+      _isCaptionExpanded = false;
+      _comments = [];
+      _isLiked = false;
+      _likeCount = 0;
+
+      if (idx != -1) {
+        _currentIndex = idx;
+      }
+      if (_playlist.isNotEmpty) {
+        _moreVideosList = _playlist.where((v) => v['videoId'] != _videoId).toList();
+      }
+    });
+    _syncNavState();
+
+    if (scrollToTop && _scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    await _initVideo();
+    _loadComments();
+    _loadVideoLike();
+  }
+
   Future<void> _loadToken() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
@@ -111,65 +377,129 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
         _token = prefs.getString('auth_token') ?? prefs.getString('token');
       });
       _loadComments();
+      _loadVideoLike();
+    }
+  }
+
+  Future<void> _loadVideoLike() async {
+    if (_token == null) return;
+    final service = CommentService(token: _token);
+    final result = await service.checkVideoLike(
+      videoType: _videoType,
+      videoId: _videoId,
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _isLiked = result['liked'] == true;
+        _likeCount = (result['likes_count'] as num?)?.toInt() ?? 0;
+      });
     }
   }
 
   Future<void> _loadMoreVideos() async {
     try {
-      final list = <Map<String, dynamic>>[];
-      final currentType = widget.videoType.toLowerCase();
-      final currentId = widget.videoId;
+      final fullList = <Map<String, dynamic>>[];
+      final currentType = _videoType.toLowerCase();
+      final currentId = _videoId;
+      String? matchedDescription;
+
+      bool isCommunityMember = false;
+      try {
+        final user = await AuthService().getCurrentUser();
+        isCommunityMember =
+            user != null && (user.hasCommunityAccess || user.hasAdminAccess);
+      } catch (_) {}
 
       if (currentType == 'podcast') {
         final episodes = await PodcastService().getEpisodes();
-        for (final ep in episodes) {
-          if (ep.id != currentId) {
-            list.add({
-              'title': ep.title,
-              'subtitle': ep.guestName != null && ep.guestName!.isNotEmpty
-                  ? 'with ${ep.guestName}'
-                  : 'D.R.E.A.M. Podcast',
-              'videoUrl': ep.videoUrl ?? '',
-              'thumbnailUrl': ep.thumbnailUrl,
-              'videoType': 'podcast',
-              'videoId': ep.id,
-            });
+        // Strict latest-to-oldest sorting
+        final sorted = List.of(episodes)
+          ..sort((a, b) {
+            final cmp = b.releaseDate.compareTo(a.releaseDate);
+            if (cmp != 0) return cmp;
+            return (b.episodeNumber ?? b.id).compareTo(a.episodeNumber ?? a.id);
+          });
+        for (final ep in sorted) {
+          if (ep.id == currentId) {
+            matchedDescription = ep.description;
+          } else if (ep.isEarlyAccessWindow && !isCommunityMember) {
+            continue;
           }
+          fullList.add({
+            'title': ep.title,
+            'subtitle': ep.guestName != null && ep.guestName!.isNotEmpty
+                ? 'with ${ep.guestName}'
+                : 'D.R.E.A.M. Podcast',
+            'description': ep.description,
+            'videoUrl': ep.videoUrl ?? '',
+            'captionsUrl': ep.captionsUrl,
+            'thumbnailUrl': ep.thumbnailUrl,
+            'videoType': 'podcast',
+            'videoId': ep.id,
+          });
+        }
+      } else if (currentType == 'music_video') {
+        final videos = await MusicVideoService().getMusicVideos();
+        // Strict latest-to-oldest sorting
+        final sorted = List.of(videos)
+          ..sort((a, b) {
+            final cmp = b.releaseDate.compareTo(a.releaseDate);
+            return cmp != 0 ? cmp : b.id.compareTo(a.id);
+          });
+        for (final v in sorted) {
+          if (v.id == currentId) {
+            matchedDescription = v.description;
+          } else if (v.isEarlyAccessWindow && !isCommunityMember) {
+            continue;
+          }
+          fullList.add({
+            'title': v.title,
+            'subtitle': v.artistName.isNotEmpty ? v.artistName : 'Joe Dreamz',
+            'description': v.description,
+            'videoUrl': v.videoUrl ?? '',
+            'captionsUrl': v.captionsUrl,
+            'thumbnailUrl': v.thumbnailUrl,
+            'videoType': 'music_video',
+            'videoId': v.id,
+          });
         }
       } else if (currentType == 'activity' || currentType == 'activities') {
         final activities = await ActivityService().getActivities();
         for (final a in activities) {
-          if (a.id != currentId) {
-            list.add({
-              'title': a.title,
-              'subtitle': a.description ?? 'D.R.E.A.M. Activity',
-              'videoUrl': a.videoUrl ?? '',
-              'thumbnailUrl': a.thumbnail,
-              'videoType': 'activity',
-              'videoId': a.id,
-            });
-          }
+          fullList.add({
+            'title': a.title,
+            'subtitle': a.description ?? 'D.R.E.A.M. Activity',
+            'videoUrl': a.videoUrl ?? '',
+            'thumbnailUrl': a.thumbnail,
+            'videoType': 'activity',
+            'videoId': a.id,
+          });
         }
       } else if (currentType == 'journal') {
         final journals = await JournalService().getJournals();
         for (final j in journals) {
-          if (j.id != currentId) {
-            list.add({
-              'title': j.title,
-              'subtitle': 'Journal Episode',
-              'videoUrl': j.videoUrl ?? '',
-              'thumbnailUrl': j.thumbnail,
-              'videoType': 'journal',
-              'videoId': j.id,
-            });
-          }
+          fullList.add({
+            'title': j.title,
+            'subtitle': 'Journal Episode',
+            'videoUrl': j.videoUrl ?? '',
+            'thumbnailUrl': j.thumbnail,
+            'videoType': 'journal',
+            'videoId': j.id,
+          });
         }
       }
 
-      if (mounted) {
+      if (mounted && fullList.isNotEmpty) {
+        final idx = fullList.indexWhere((v) => v['videoId'] == _videoId);
         setState(() {
-          _moreVideosList = list;
+          _playlist = fullList;
+          _currentIndex = idx;
+          _moreVideosList = fullList.where((v) => v['videoId'] != _videoId).toList();
+          if (matchedDescription != null && matchedDescription.trim().isNotEmpty) {
+            _fetchedDescription = matchedDescription;
+          }
         });
+        _syncNavState();
       }
     } catch (_) {}
   }
@@ -177,8 +507,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   Future<void> _loadComments() async {
     final service = CommentService(token: _token);
     final comments = await service.getComments(
-      videoType: widget.videoType,
-      videoId: widget.videoId,
+      videoType: _videoType,
+      videoId: _videoId,
     );
     if (mounted) {
       setState(() {
@@ -188,7 +518,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   }
 
   Future<void> _initVideo() async {
-    final rawUrl = widget.videoUrl.trim();
+    final gen = ++_loadGeneration;
+    final rawUrl = _videoUrl.trim();
     if (rawUrl.isEmpty) {
       setState(() {
         _hasError = true;
@@ -210,25 +541,31 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
       return;
     }
     try {
-      _playingSub?.cancel();
-      _completedSub?.cancel();
-      _errorSub?.cancel();
+      await _playingSub?.cancel();
+      await _completedSub?.cancel();
+      await _errorSub?.cancel();
+
+      // Stop previous stream cleanly so switching videos emits fresh playing events
+      try {
+        await _player.stop();
+      } catch (_) {}
+      if (!mounted || gen != _loadGeneration) return;
 
       _playingSub = _player.stream.playing.listen((playing) {
-        if (playing && mounted && !_isInitialized) {
+        if (playing && mounted && gen == _loadGeneration && !_isInitialized) {
           setState(() => _isInitialized = true);
         }
       });
 
       _completedSub = _player.stream.completed.listen((completed) {
-        if (completed && mounted) {
+        if (completed && mounted && gen == _loadGeneration) {
           _player.play();
         }
       });
 
       _errorSub = _player.stream.error.listen((error) {
         debugPrint('[DREAM Video Error] $error');
-        if (mounted) {
+        if (mounted && gen == _loadGeneration) {
           setState(() {
             _hasError = true;
             _errorMsg = error.toString();
@@ -238,9 +575,19 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
 
       debugPrint('[DREAM Video] Opening URL: $resolvedUrl');
       await _player.open(Media(resolvedUrl), play: true);
+      if (_playbackSpeed.value != 1.0) {
+        try {
+          await _player.setRate(_playbackSpeed.value);
+        } catch (_) {}
+      }
+      await _applySubtitleTrackState(_captionsEnabled.value);
+
+      if (mounted && gen == _loadGeneration && _player.state.playing && !_isInitialized) {
+        setState(() => _isInitialized = true);
+      }
 
       Future.delayed(const Duration(seconds: 20), () {
-        if (mounted && !_isInitialized && !_hasError) {
+        if (mounted && gen == _loadGeneration && !_isInitialized && !_hasError) {
           setState(() {
             _hasError = true;
             _errorMsg = 'Video stream took too long to load';
@@ -248,7 +595,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
         }
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _loadGeneration) {
         setState(() {
           _hasError = true;
           _errorMsg = e.toString();
@@ -266,6 +613,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     _scrollController.dispose();
     _commentController.dispose();
     _likePulseController.dispose();
+    _navState.dispose();
+    _captionsEnabled.dispose();
+    _playbackSpeed.dispose();
     super.dispose();
   }
 
@@ -292,8 +642,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
 
     final service = CommentService(token: _token);
     final result = await service.toggleVideoLike(
-      videoType: widget.videoType,
-      videoId: widget.videoId,
+      videoType: _videoType,
+      videoId: _videoId,
     );
 
     if (result != null && mounted) {
@@ -308,7 +658,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     if (_isPostingComment) return;
     if (_commentController.text.trim().isEmpty) return;
     if (_token == null) {
-      DreamToast.error(context, 'Please log in to join the discussion');
+      DreamToast.error(context, 'Please log in to leave a comment');
       return;
     }
 
@@ -317,8 +667,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     try {
       final service = CommentService(token: _token);
       final newComment = await service.addComment(
-        videoType: widget.videoType,
-        videoId: widget.videoId,
+        videoType: _videoType,
+        videoId: _videoId,
         content: _commentController.text.trim(),
       );
 
@@ -329,6 +679,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
         _commentController.clear();
         FocusScope.of(context).unfocus();
         DreamToast.success(context, 'Comment posted!');
+      } else if (mounted) {
+        DreamToast.error(context, 'Could not post comment. Please try again.');
       }
     } finally {
       if (mounted) {
@@ -338,9 +690,11 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   }
 
   String _getCategoryLabel() {
-    switch (widget.videoType.toLowerCase()) {
+    switch (_videoType.toLowerCase()) {
       case 'podcast':
         return 'D.R.E.A.M. PODCAST';
+      case 'music_video':
+        return 'MUSIC VIDEOS';
       case 'journal':
         return 'JOURNAL EPISODES';
       case 'activity':
@@ -469,11 +823,175 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
   // ─────────────────────────────────────────────────────────────
   // 2. VIDEO PLAYER THEATER
   // ─────────────────────────────────────────────────────────────
-  Widget _buildVideoPlayer() {
-    final hasThumb = widget.thumbnailUrl != null && widget.thumbnailUrl!.isNotEmpty;
-    final resolvedThumbUrl = ApiConfig.resolveUrl(widget.thumbnailUrl);
+  Widget _buildSkipCircleButton({
+    required IconData icon,
+    required bool enabled,
+    required VoidCallback onTap,
+    required double iconSize,
+    required String tooltip,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.black.withValues(alpha: enabled ? 0.48 : 0.22),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          child: SizedBox(
+            width: iconSize + 18,
+            height: iconSize + 18,
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: enabled ? Colors.white : Colors.white.withValues(alpha: 0.32),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-    if (widget.videoUrl.isEmpty || _hasError) {
+  List<Widget> _buildTopPlayerButtons() {
+    return [
+      const Spacer(),
+      // Familiar Playback Speed Icon Button (1x, 1.2x, 1.5x, 2x)
+      ValueListenableBuilder<double>(
+        valueListenable: _playbackSpeed,
+        builder: (btnCtx, speed, _) {
+          final isCustom = (speed - 1.0).abs() >= 0.01;
+          return Tooltip(
+            message: 'Playback speed (${_formatSpeedLabel(speed)})',
+            child: Material(
+              color: isCustom
+                  ? AppColors.cyan.withValues(alpha: 0.22)
+                  : Colors.black.withValues(alpha: 0.48),
+              borderRadius: BorderRadius.circular(8),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _showSpeedPicker(btnCtx),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isCustom
+                          ? AppColors.cyan.withValues(alpha: 0.75)
+                          : Colors.white.withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.speed_rounded,
+                        size: 16,
+                        color: isCustom ? AppColors.cyan : Colors.white,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _formatSpeedLabel(speed),
+                        style: AppColors.geistBold(10).copyWith(
+                          color: isCustom ? AppColors.cyan : Colors.white,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      const SizedBox(width: 8),
+      ValueListenableBuilder<bool>(
+        valueListenable: _captionsEnabled,
+        builder: (_, enabled, _) => Tooltip(
+          message: enabled ? 'Turn captions off' : 'Turn captions on',
+          child: Material(
+            color: enabled
+                ? AppColors.cyan.withValues(alpha: 0.22)
+                : Colors.black.withValues(alpha: 0.48),
+            borderRadius: BorderRadius.circular(8),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _toggleCaptions,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: enabled
+                        ? AppColors.cyan.withValues(alpha: 0.75)
+                        : Colors.white.withValues(alpha: 0.22),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      enabled
+                          ? Icons.closed_caption_rounded
+                          : Icons.closed_caption_off_rounded,
+                      size: 17,
+                      color: enabled ? AppColors.cyan : Colors.white,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      enabled ? 'CC ON' : 'CC',
+                      style: AppColors.geistBold(10).copyWith(
+                        color: enabled ? AppColors.cyan : Colors.white,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildPrimaryPlayerButtons({required bool isFullscreen}) {
+    final skipSize = isFullscreen ? 32.0 : 26.0;
+    final playSize = isFullscreen ? 52.0 : 44.0;
+    return [
+      const Spacer(flex: 2),
+      ValueListenableBuilder<({bool hasPrev, bool hasNext})>(
+        valueListenable: _navState,
+        builder: (_, nav, _) => _buildSkipCircleButton(
+          icon: Icons.skip_previous_rounded,
+          enabled: nav.hasPrev,
+          onTap: _playPreviousVideo,
+          iconSize: skipSize,
+          tooltip: 'Previous video',
+        ),
+      ),
+      const Spacer(),
+      MaterialPlayOrPauseButton(iconSize: playSize),
+      const Spacer(),
+      ValueListenableBuilder<({bool hasPrev, bool hasNext})>(
+        valueListenable: _navState,
+        builder: (_, nav, _) => _buildSkipCircleButton(
+          icon: Icons.skip_next_rounded,
+          enabled: nav.hasNext,
+          onTap: _playNextVideo,
+          iconSize: skipSize,
+          tooltip: 'Next video',
+        ),
+      ),
+      const Spacer(flex: 2),
+    ];
+  }
+
+  Widget _buildVideoPlayer() {
+    final hasThumb = _thumbnailUrl != null && _thumbnailUrl!.isNotEmpty;
+    final resolvedThumbUrl = ApiConfig.resolveUrl(_thumbnailUrl);
+
+    if (_videoUrl.isEmpty || _hasError) {
       return AspectRatio(
         aspectRatio: 16 / 9,
         child: Container(
@@ -598,18 +1116,36 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
               // Native Video Layer (mounted continuously so Flutter texture is bound immediately)
               MaterialVideoControlsTheme(
                 normal: MaterialVideoControlsThemeData(
+                  visibleOnMount: true,
+                  seekOnDoubleTap: true,
+                  seekOnDoubleTapEnabledWhileControlsVisible: true,
+                  seekOnDoubleTapBackwardDuration: const Duration(seconds: 5),
+                  seekOnDoubleTapForwardDuration: const Duration(seconds: 5),
+                  speedUpOnLongPress: true,
+                  speedUpFactor: 2.0,
                   seekBarPositionColor: AppColors.cyan,
                   seekBarBufferColor: AppColors.cyan.withValues(alpha: 0.35),
                   seekBarThumbColor: AppColors.cyan,
                   buttonBarButtonColor: Colors.white,
-                  topButtonBarMargin: const EdgeInsets.all(8),
+                  topButtonBar: _buildTopPlayerButtons(),
+                  topButtonBarMargin: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   bottomButtonBarMargin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  primaryButtonBar: _buildPrimaryPlayerButtons(isFullscreen: false),
                 ),
                 fullscreen: MaterialVideoControlsThemeData(
+                  visibleOnMount: true,
+                  seekOnDoubleTap: true,
+                  seekOnDoubleTapEnabledWhileControlsVisible: true,
+                  seekOnDoubleTapBackwardDuration: const Duration(seconds: 5),
+                  seekOnDoubleTapForwardDuration: const Duration(seconds: 5),
+                  speedUpOnLongPress: true,
+                  speedUpFactor: 2.0,
                   seekBarPositionColor: AppColors.cyan,
                   seekBarBufferColor: AppColors.cyan.withValues(alpha: 0.35),
                   seekBarThumbColor: AppColors.cyan,
                   buttonBarButtonColor: Colors.white,
+                  topButtonBar: _buildTopPlayerButtons(),
+                  primaryButtonBar: _buildPrimaryPlayerButtons(isFullscreen: true),
                 ),
                 child: Video(
                   controller: _controller,
@@ -714,7 +1250,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
           children: [
             // Title
             Text(
-              widget.title,
+              _title,
               style: AppColors.soraBold(20).copyWith(
                 color: AppColors.textPrimary,
                 height: 1.3,
@@ -734,7 +1270,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    widget.subtitle,
+                    _subtitle,
                     style: AppColors.geistMedium(13).copyWith(
                       color: AppColors.cyan,
                       letterSpacing: 0.2,
@@ -745,6 +1281,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                 ),
               ],
             ),
+
+            // Music Video / Episode Caption Block
+            ..._buildCaptionSection(),
 
             const SizedBox(height: 16),
             Container(height: 1, color: AppColors.surfaceBorder),
@@ -799,6 +1338,74 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     );
   }
 
+  List<Widget> _buildCaptionSection() {
+    final rawCaption = (_description ?? _fetchedDescription ?? '').trim();
+    final isMusicVideo = _videoType.toLowerCase() == 'music_video';
+    if (rawCaption.isEmpty && !isMusicVideo) return const [];
+
+    final displayCaption = rawCaption.isNotEmpty
+        ? rawCaption
+        : '$_title — Official Music Video by $_subtitle.';
+    final isLong = displayCaption.length > 130 || '\n'.allMatches(displayCaption).length >= 2;
+
+    return [
+      const SizedBox(height: 12),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isMusicVideo) ...[
+              Row(
+                children: [
+                  Icon(
+                    Icons.closed_caption_off_rounded,
+                    size: 14,
+                    color: AppColors.cyan.withValues(alpha: 0.85),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'CAPTION',
+                    style: AppColors.geistBold(9.5).copyWith(
+                      color: AppColors.cyan.withValues(alpha: 0.9),
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+            Text(
+              displayCaption,
+              maxLines: _isCaptionExpanded ? null : 3,
+              overflow: _isCaptionExpanded ? TextOverflow.visible : TextOverflow.ellipsis,
+              style: AppColors.hankenMedium(13).copyWith(
+                color: AppColors.textSecondary,
+                height: 1.48,
+              ),
+            ),
+            if (isLong) ...[
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: () => setState(() => _isCaptionExpanded = !_isCaptionExpanded),
+                child: Text(
+                  _isCaptionExpanded ? 'Show less' : 'Read more',
+                  style: AppColors.geistBold(11).copyWith(color: AppColors.cyan),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
+  }
+
   // ─────────────────────────────────────────────────────────────
   // 4. COMMUNITY DISCUSSION BENTO
   // ─────────────────────────────────────────────────────────────
@@ -821,7 +1428,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                 const Icon(Icons.forum_outlined, color: AppColors.cyan, size: 16),
                 const SizedBox(width: 8),
                 Text(
-                  'COMMUNITY DISCUSSION',
+                  'COMMENT SECTION',
                   style: AppColors.geistBold(11).copyWith(
                     color: AppColors.textMuted,
                     letterSpacing: 1.5,
@@ -859,7 +1466,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                       enabled: !_isPostingComment,
                       style: AppColors.geistMedium(13).copyWith(color: AppColors.textPrimary),
                       decoration: InputDecoration(
-                        hintText: 'Share your thoughts with the community...',
+                        hintText: 'Write a comment...',
                         hintStyle: AppColors.geistMedium(12).copyWith(color: AppColors.textMuted),
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -909,8 +1516,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                           context,
                           MaterialPageRoute(
                             builder: (_) => _CommentsScreen(
-                              videoType: widget.videoType,
-                              videoId: widget.videoId,
+                              videoType: _videoType,
+                              videoId: _videoId,
                               token: _token,
                               onCommentAdded: _loadComments,
                             ),
@@ -1099,6 +1706,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
 
     if (vType == 'podcast') {
       badgeText = 'PODCAST';
+    } else if (vType == 'music_video') {
+      badgeText = 'MUSIC VIDEO';
     } else if (vType == 'journal') {
       badgeText = 'JOURNAL';
     } else {
@@ -1106,28 +1715,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
     }
 
     return GestureDetector(
-      onTap: () {
-        final nextQueue = currentQueue.where((m) {
-          final mKey = '${m['videoType']}_${m['videoId']}';
-          final currentKey = '${video['videoType']}_${video['videoId']}';
-          return mKey != currentKey;
-        }).toList();
-
-        Navigator.pushReplacement(
-          context,
-          AppRoutes.minimalistTransition(
-            VideoDetailScreen(
-              title: video['title'] ?? '',
-              subtitle: video['subtitle'] ?? '',
-              videoUrl: video['videoUrl'] ?? '',
-              thumbnailUrl: video['thumbnailUrl'],
-              moreVideos: nextQueue,
-              videoType: video['videoType'] ?? widget.videoType,
-              videoId: video['videoId'] ?? widget.videoId,
-            ),
-          ),
-        );
-      },
+      onTap: () => _switchToVideo(video, scrollToTop: true),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(10),
@@ -1148,10 +1736,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen>
                   fit: StackFit.expand,
                   children: [
                     if (hasThumb && resolvedThumb != null)
-                      Image.network(
-                        resolvedThumb,
+                      DreamNetworkImage(
+                        imageUrl: resolvedThumb,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => Container(color: AppColors.background),
                       )
                     else
                       Container(color: AppColors.background),
@@ -1301,6 +1888,8 @@ class _CommentsScreenState extends State<_CommentsScreen> {
         _controller.clear();
         FocusScope.of(context).unfocus();
         widget.onCommentAdded();
+      } else if (mounted) {
+        DreamToast.error(context, 'Could not post comment. Please try again.');
       }
     } finally {
       if (mounted) {
@@ -1327,7 +1916,7 @@ class _CommentsScreenState extends State<_CommentsScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          'Community Discussion (${_comments.length})',
+          'Comment Section (${_comments.length})',
           style: AppColors.soraBold(16).copyWith(color: AppColors.textPrimary),
         ),
         centerTitle: true,

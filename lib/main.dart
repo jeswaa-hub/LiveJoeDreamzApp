@@ -25,6 +25,7 @@ import 'package:dream_community_app/core/services/local_notification_service.dar
 import 'package:dream_community_app/core/services/fcm_service.dart';
 import 'package:dream_community_app/core/services/background_sync_service.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
+import 'package:dream_community_app/core/services/quick_actions_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,6 +33,7 @@ void main() async {
   await LocalNotificationService.instance.initialize();
   await FcmService.instance.initialize();
   await BackgroundSyncService.instance.initialize();
+  await QuickActionsService.instance.initialize();
 
   FlutterError.onError = (FlutterErrorDetails details) {
     if (details.toString().contains('mouse_tracker') ||

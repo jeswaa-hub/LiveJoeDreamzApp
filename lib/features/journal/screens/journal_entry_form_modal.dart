@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_compress/video_compress.dart';
 import 'package:dream_community_app/core/theme/app_theme.dart';
@@ -153,6 +154,165 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
     } catch (e) {
       if (mounted) {
         DreamToast.error(context, 'Failed to pick media');
+      }
+    }
+  }
+
+  Future<void> _showCameraCaptureOptions(String fieldKey) async {
+    if (!mounted) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF0A1929),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Capture with Camera',
+                  style: AppColors.soraBold(15).copyWith(color: Colors.white),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(sheetCtx, 'photo'),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF051424),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.cyan.withValues(alpha: 0.30),
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.photo_camera_rounded,
+                                color: AppColors.cyan,
+                                size: 26,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Take Photo',
+                                style: AppColors.soraBold(13).copyWith(color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(sheetCtx, 'video'),
+                        behavior: HitTestBehavior.opaque,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF051424),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.cyan.withValues(alpha: 0.30),
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.videocam_rounded,
+                                color: AppColors.cyan,
+                                size: 26,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Record Video',
+                                style: AppColors.soraBold(13).copyWith(color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || choice == null) return;
+    await _captureFromCamera(fieldKey, isVideo: choice == 'video');
+  }
+
+  Future<void> _captureFromCamera(String fieldKey, {required bool isVideo}) async {
+    try {
+      final picker = ImagePicker();
+      final XFile? file = isVideo
+          ? await picker.pickVideo(
+              source: ImageSource.camera,
+              maxDuration: const Duration(minutes: 3),
+            )
+          : await picker.pickImage(
+              source: ImageSource.camera,
+              imageQuality: 78,
+              maxWidth: 1600,
+              maxHeight: 1600,
+            );
+
+      if (file == null || !mounted) return;
+
+      final task = _UploadingMediaTask(
+        id: '${++_taskSeq}_${DateTime.now().millisecondsSinceEpoch}',
+        fieldName: fieldKey,
+        fileName: file.name,
+        originalPath: file.path,
+        isVideo: isVideo,
+        status: isVideo ? 'compressing' : 'uploading',
+        progress: 0.0,
+      );
+
+      setState(() {
+        _uploadingTasks.add(task);
+      });
+      _enqueueUpload(task);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      final code = e.code.toLowerCase();
+      if (code.contains('camera') || code.contains('denied') || code.contains('permission')) {
+        DreamToast.error(
+          context,
+          'Camera permission is required. Please enable it in your device Settings.',
+        );
+      } else {
+        DreamToast.error(context, 'Unable to open camera. Please try again.');
+      }
+    } catch (_) {
+      if (mounted) {
+        DreamToast.error(context, 'Failed to capture media');
       }
     }
   }
@@ -785,14 +945,21 @@ class _JournalEntryFormModalState extends State<JournalEntryFormModal> {
           Divider(height: 1, color: accentColor.withValues(alpha: 0.18)),
           const SizedBox(height: 8),
 
-          // Per-Letter Gallery Upload Bar
+          // Per-Letter Gallery & Direct Camera Upload Bar
           Row(
             children: [
               _buildPerLetterMediaBtn(
                 icon: Icons.photo_library_outlined,
-                label: 'Gallery (Photos & Videos)',
+                label: 'Gallery',
                 accentColor: accentColor,
                 onTap: () => _pickMediaFromGallery(fieldKey),
+              ),
+              const SizedBox(width: 8),
+              _buildPerLetterMediaBtn(
+                icon: Icons.photo_camera_outlined,
+                label: 'Camera',
+                accentColor: accentColor,
+                onTap: () => _showCameraCaptureOptions(fieldKey),
               ),
               const Spacer(),
               if (activeTasksForField.isNotEmpty)

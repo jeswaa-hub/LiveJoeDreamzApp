@@ -126,7 +126,9 @@ class PodcastScreenState extends State<PodcastScreen> {
                   final moreVideos = rest.where((e) => !_isLockedForGuest(e)).map((e) => {
                     'title': e.title,
                     'subtitle': 'with ${e.guestName ?? ''}',
+                    'description': e.description,
                     'videoUrl': e.videoUrl ?? '',
+                    'captionsUrl': e.captionsUrl,
                     'thumbnailUrl': e.thumbnailUrl ?? '',
                     'videoType': 'podcast',
                     'videoId': e.id,
@@ -137,7 +139,9 @@ class PodcastScreenState extends State<PodcastScreen> {
                       PodcastDetailScreen(
                         title: featured.title,
                         guest: featured.guestName ?? '',
+                        description: featured.description,
                         videoUrl: featured.videoUrl ?? '',
+                        captionsUrl: featured.captionsUrl,
                         thumbnailUrl: featured.thumbnailUrl,
                         moreVideos: moreVideos,
                         videoId: featured.id,
@@ -420,7 +424,9 @@ class PodcastScreenState extends State<PodcastScreen> {
             PodcastDetailScreen(
               title: episode.title,
               guest: episode.guestName ?? '',
+              description: episode.description,
               videoUrl: episode.videoUrl ?? '',
+              captionsUrl: episode.captionsUrl,
               thumbnailUrl: episode.thumbnailUrl,
               moreVideos: moreVideos,
               videoId: episode.id,

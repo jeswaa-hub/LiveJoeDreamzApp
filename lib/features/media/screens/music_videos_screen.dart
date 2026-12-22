@@ -77,11 +77,14 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
     final moreVideos = all
         .where((v) => v.id != selected.id && !_isLockedForGuest(v))
         .map((v) => {
-              'id': v.id,
+              'videoId': v.id,
+              'videoType': 'music_video',
               'title': v.title,
               'subtitle': v.artistName,
-              'video_url': v.videoUrl ?? '',
-              'thumbnail_url': v.thumbnailUrl,
+              'description': v.description,
+              'videoUrl': v.videoUrl ?? '',
+              'captionsUrl': v.captionsUrl,
+              'thumbnailUrl': v.thumbnailUrl,
               'duration': v.formattedDuration,
             })
         .toList();
@@ -92,7 +95,9 @@ class MusicVideosScreenState extends State<MusicVideosScreen> {
         builder: (_) => VideoDetailScreen(
           title: selected.title,
           subtitle: selected.artistName,
+          description: selected.description,
           videoUrl: selected.videoUrl ?? '',
+          captionsUrl: selected.captionsUrl,
           thumbnailUrl: selected.thumbnailUrl,
           moreVideos: moreVideos,
           videoType: 'music_video',

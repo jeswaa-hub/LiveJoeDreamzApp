@@ -10,6 +10,7 @@ import 'package:dream_community_app/core/models/journal_entry_model.dart';
 import 'package:dream_community_app/core/widgets/dream_toast.dart';
 import 'package:dream_community_app/features/journal/screens/journal_entry_form_modal.dart';
 import 'package:dream_community_app/features/journal/widgets/journal_video_thumbnail.dart';
+import 'package:dream_community_app/features/journal/services/journal_video_collage_service.dart';
 
 class JournalShareSheet extends StatefulWidget {
   final JournalEntryModel entry;
@@ -31,7 +32,20 @@ class JournalShareSheet extends StatefulWidget {
 
 class _JournalShareSheetState extends State<JournalShareSheet> {
   final GlobalKey _cardBoundaryKey = GlobalKey();
+  final JournalVideoCollageService _collageService = JournalVideoCollageService();
   bool _isExporting = false;
+  bool _isVideoMode = true;
+  CollageResolution _selectedResolution = CollageResolution.standard720p;
+  double _exportProgress = 0.0;
+  String _exportStage = '';
+
+  @override
+  void dispose() {
+    if (_isExporting && _isVideoMode) {
+      _collageService.cancel();
+    }
+    super.dispose();
+  }
 
   bool _isVideoMedia(JournalEntryMediaModel m) {
     final lowerUrl = m.fileUrl.toLowerCase();
@@ -125,6 +139,73 @@ class _JournalShareSheetState extends State<JournalShareSheet> {
     }
   }
 
+  Future<void> _shareVideoCollage() async {
+    if (_isExporting) return;
+    setState(() {
+      _isExporting = true;
+      _exportProgress = 0.02;
+      _exportStage = 'Preparing scenes...';
+    });
+
+    try {
+      final mp4File = await _collageService.exportVideoCollage(
+        entry: widget.entry,
+        resolution: _selectedResolution,
+        templateStyle: CollageTemplateStyle.editorial,
+        dateLabel: _formatDateSlash(widget.entry.entryDate),
+        onProgress: (progress, stage) {
+          if (mounted) {
+            setState(() {
+              _exportProgress = progress;
+              _exportStage = stage;
+            });
+          }
+        },
+      );
+
+      if (!mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(mp4File.path, mimeType: 'video/mp4')],
+          text: _buildPlainTextCaption(),
+          subject: 'DREAM Journal Video - ${_formatDateSlash(widget.entry.entryDate)}',
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        final msg = e.toString().toLowerCase();
+        if (msg.contains('cancel')) {
+          DreamToast.info(context, 'Video export cancelled');
+        } else {
+          DreamToast.error(context, 'Failed to render video collage');
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isExporting = false;
+          _exportProgress = 0.0;
+          _exportStage = '';
+        });
+      }
+    }
+  }
+
+  Future<void> _cancelVideoExport() async {
+    await _collageService.cancel();
+    if (mounted) {
+      setState(() {
+        _isExporting = false;
+        _exportProgress = 0.0;
+        _exportStage = '';
+      });
+    }
+  }
+
   Future<void> _copyText() async {
     await Clipboard.setData(ClipboardData(text: _buildPlainTextCaption()));
     if (mounted) {
@@ -184,7 +265,7 @@ class _JournalShareSheetState extends State<JournalShareSheet> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Share',
+                    'Share Journal',
                     style: AppColors.soraBold(17).copyWith(color: const Color(0xFFF4F7FA)),
                   ),
                   IconButton(
@@ -196,6 +277,96 @@ class _JournalShareSheetState extends State<JournalShareSheet> {
               ),
             ),
 
+            // Clean 2-Option Mode Switcher (Video Collage MP4 vs Story Card PNG)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF051424),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _isExporting ? null : () => setState(() => _isVideoMode = true),
+                        behavior: HitTestBehavior.opaque,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          decoration: BoxDecoration(
+                            color: _isVideoMode ? AppColors.cyan : Colors.transparent,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.movie_creation_outlined,
+                                size: 15,
+                                color: _isVideoMode
+                                    ? const Color(0xFF051424)
+                                    : const Color(0xFF8BA3B8),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Video Collage',
+                                style: AppColors.soraBold(12).copyWith(
+                                  color: _isVideoMode
+                                      ? const Color(0xFF051424)
+                                      : const Color(0xFF8BA3B8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _isExporting ? null : () => setState(() => _isVideoMode = false),
+                        behavior: HitTestBehavior.opaque,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          decoration: BoxDecoration(
+                            color: !_isVideoMode ? AppColors.cyan : Colors.transparent,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.image_outlined,
+                                size: 15,
+                                color: !_isVideoMode
+                                    ? const Color(0xFF051424)
+                                    : const Color(0xFF8BA3B8),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Story Card',
+                                style: AppColors.soraBold(12).copyWith(
+                                  color: !_isVideoMode
+                                      ? const Color(0xFF051424)
+                                      : const Color(0xFF8BA3B8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            if (_isVideoMode)
+              _buildVideoCollagePanel(entry, formattedDate)
+            else
             // Scrollable Authentic D.R.E.A.M Journal Page Preview (Captured as PNG)
             Flexible(
               child: SingleChildScrollView(
@@ -401,6 +572,53 @@ class _JournalShareSheetState extends State<JournalShareSheet> {
             ),
 
             // Minimalist Bottom Action Area
+            // Live Video Export Progress Bar + Cancel (while compiling MP4)
+            if (_isExporting && _isVideoMode)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF051424),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.cyan.withValues(alpha: 0.28)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _exportStage.isNotEmpty ? _exportStage : 'Rendering video...',
+                              style: AppColors.geistMedium(12).copyWith(color: Colors.white),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${(_exportProgress * 100).round()}%',
+                            style: AppColors.soraBold(12).copyWith(color: AppColors.cyan),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: _exportProgress.clamp(0.02, 1.0),
+                          minHeight: 5,
+                          backgroundColor: Colors.white.withValues(alpha: 0.08),
+                          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.cyan),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            // Primary Action Row
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               child: Row(
@@ -409,26 +627,43 @@ class _JournalShareSheetState extends State<JournalShareSheet> {
                     child: SizedBox(
                       height: 48,
                       child: ElevatedButton.icon(
-                        onPressed: _isExporting ? null : _shareJournal,
+                        onPressed: _isExporting
+                            ? (_isVideoMode ? _cancelVideoExport : null)
+                            : (_isVideoMode ? _shareVideoCollage : _shareJournal),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.cyan,
-                          foregroundColor: const Color(0xFF051424),
+                          backgroundColor: (_isExporting && _isVideoMode)
+                              ? const Color(0xFF1E293B)
+                              : AppColors.cyan,
+                          foregroundColor: (_isExporting && _isVideoMode)
+                              ? Colors.white
+                              : const Color(0xFF051424),
                           elevation: 0,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
                         icon: _isExporting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Color(0xFF051424),
-                                ),
-                              )
-                            : const Icon(Icons.ios_share_rounded, size: 18),
+                            ? (_isVideoMode
+                                ? const Icon(Icons.close_rounded, size: 18)
+                                : const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF051424),
+                                    ),
+                                  ))
+                            : Icon(
+                                _isVideoMode ? Icons.movie_filter_rounded : Icons.ios_share_rounded,
+                                size: 18,
+                              ),
                         label: Text(
-                          _isExporting ? 'Preparing...' : 'Share',
-                          style: AppColors.soraBold(14).copyWith(color: const Color(0xFF051424)),
+                          _isExporting
+                              ? (_isVideoMode ? 'Cancel Export' : 'Preparing...')
+                              : (_isVideoMode ? 'Create & Share Video' : 'Share'),
+                          style: AppColors.soraBold(14).copyWith(
+                            color: (_isExporting && _isVideoMode)
+                                ? Colors.white
+                                : const Color(0xFF051424),
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -451,6 +686,158 @@ class _JournalShareSheetState extends State<JournalShareSheet> {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVideoCollagePanel(JournalEntryModel entry, String formattedDate) {
+    final scenes = JournalVideoCollageService.buildSceneDescriptors(entry);
+    final totalPhotos = entry.media.where((m) => !m.isVideo).length;
+    final totalVideos = entry.media.where((m) => m.isVideo).length;
+
+    return Flexible(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Scene Sequence Preview Card
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF051424),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${scenes.length} ${scenes.length == 1 ? 'SCENE' : 'SCENES'} · 9:16 MP4',
+                        style: AppColors.geistBold(10.5).copyWith(
+                          color: AppColors.cyan,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                      Text(
+                        formattedDate,
+                        style: AppColors.geistMedium(11).copyWith(color: const Color(0xFF7B91A8)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: scenes.map((s) {
+                      final color = Color(s['accentColor'] as int);
+                      final imgs = (s['imageUrls'] as List).length;
+                      final vids = (s['videoUrls'] as List).length;
+                      final mediaTag = vids > 0
+                          ? '${vids}v${imgs > 0 ? ' · ${imgs}p' : ''}'
+                          : (imgs > 0 ? '${imgs}p' : 'Text');
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: color.withValues(alpha: 0.35)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${s['title']}',
+                              style: AppColors.soraBold(11.5).copyWith(color: Colors.white),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              mediaTag,
+                              style: AppColors.geistMedium(10.5).copyWith(color: color),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    totalVideos > 0 || totalPhotos > 0
+                        ? '$totalPhotos ${totalPhotos == 1 ? 'photo' : 'photos'} · $totalVideos ${totalVideos == 1 ? 'live video' : 'live videos'} · Dynamic captions'
+                        : 'Editorial text scenes · Dynamic captions',
+                    style: AppColors.geistMedium(11.5).copyWith(color: const Color(0xFF7B91A8)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // User-Selectable Export Resolution
+            Text(
+              'EXPORT RESOLUTION',
+              style: AppColors.geistBold(10.5).copyWith(
+                color: const Color(0xFF7B91A8),
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: CollageResolution.values.map((res) {
+                final selected = _selectedResolution == res;
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: res == CollageResolution.hd1080p ? 0 : 8,
+                    ),
+                    child: GestureDetector(
+                      onTap: _isExporting ? null : () => setState(() => _selectedResolution = res),
+                      behavior: HitTestBehavior.opaque,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.cyan.withValues(alpha: 0.14)
+                              : const Color(0xFF051424),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selected
+                                ? AppColors.cyan
+                                : Colors.white.withValues(alpha: 0.08),
+                            width: selected ? 1.3 : 1.0,
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              res.label,
+                              style: AppColors.soraBold(13.5).copyWith(
+                                color: selected ? AppColors.cyan : Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              res.subtitle,
+                              style: AppColors.geistMedium(10).copyWith(
+                                color: selected
+                                    ? AppColors.cyan.withValues(alpha: 0.85)
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
           ],
         ),

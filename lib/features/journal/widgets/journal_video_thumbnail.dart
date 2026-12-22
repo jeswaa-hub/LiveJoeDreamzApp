@@ -29,6 +29,8 @@ class JournalVideoThumbnail extends StatefulWidget {
   // Single reusable headless player — never disposed so FFI callbacks never dangle
   static Player? _sharedPlayer;
   static VideoController? _sharedController;
+  static Timer? _idleDisposeTimer;
+  static int _activeExtractions = 0;
 
   static String _cacheKey(String url) => url.hashCode.toUnsigned(32).toRadixString(16);
 
@@ -82,11 +84,18 @@ class JournalVideoThumbnail extends StatefulWidget {
     _inflight[url] = completer.future;
 
     _extractQueue = _extractQueue.then((_) async {
+      _activeExtractions++;
+      _idleDisposeTimer?.cancel();
       Uint8List? bytes;
       try {
         bytes = await _doExtract(url);
       } catch (_) {
         bytes = null;
+      } finally {
+        _activeExtractions = (_activeExtractions - 1).clamp(0, 999);
+        if (_activeExtractions == 0 && _inflight.length <= 1) {
+          _scheduleIdleDispose();
+        }
       }
       if (bytes != null && bytes.isNotEmpty) {
         cacheFrame(url, bytes);
@@ -98,6 +107,24 @@ class JournalVideoThumbnail extends StatefulWidget {
     });
 
     return completer.future;
+  }
+
+  static void _scheduleIdleDispose() {
+    _idleDisposeTimer?.cancel();
+    _idleDisposeTimer = Timer(const Duration(seconds: 2), () {
+      if (_activeExtractions > 0 || _inflight.isNotEmpty) return;
+      final player = _sharedPlayer;
+      _sharedPlayer = null;
+      _sharedController = null;
+      if (player != null) {
+        _extractQueue = _extractQueue.then((_) async {
+          try {
+            await player.stop();
+            await player.dispose();
+          } catch (_) {}
+        });
+      }
+    });
   }
 
   static Future<Uint8List?> _doExtract(String url) async {

@@ -48,6 +48,7 @@ class ApiEndpoints {
 
   // Podcast Guest Application
   static const String podcastApply = '/mobile/podcast/apply';
+  static const String podcastBlockedMondays = '/mobile/podcast/blocked-mondays';
 
   // Events RSVP
   static const String eventRsvp = '/events';

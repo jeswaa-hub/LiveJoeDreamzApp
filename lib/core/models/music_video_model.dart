@@ -7,10 +7,13 @@ class MusicVideoModel {
   final String artistName;
   final String? description;
   final String? videoUrl;
+  final String? captionsUrl;
   final String? thumbnailUrl;
   final int? durationSeconds;
   final String status;
   final bool featured;
+  final bool earlyAccessEnabled;
+  final String? earlyAccessUntil;
   final String? publishedAt;
   final String? createdAt;
 
@@ -21,10 +24,13 @@ class MusicVideoModel {
     this.artistName = 'Joe Dreamz',
     this.description,
     this.videoUrl,
+    this.captionsUrl,
     this.thumbnailUrl,
     this.durationSeconds,
     this.status = 'published',
     this.featured = false,
+    this.earlyAccessEnabled = false,
+    this.earlyAccessUntil,
     this.publishedAt,
     this.createdAt,
   });
@@ -37,12 +43,17 @@ class MusicVideoModel {
       artistName: json['artist_name'] ?? 'Joe Dreamz',
       description: json['description'],
       videoUrl: ApiConfig.resolveUrl(json['video_url']),
+      captionsUrl: ApiConfig.resolveUrl(json['captions_url']),
       thumbnailUrl: ApiConfig.resolveUrl(json['thumbnail_url']),
       durationSeconds: json['duration_seconds'] is int
           ? json['duration_seconds']
           : int.tryParse(json['duration_seconds']?.toString() ?? '0'),
       status: json['status'] ?? 'published',
       featured: json['featured'] == true || json['featured'] == 1 || json['featured'] == '1',
+      earlyAccessEnabled: json['early_access_enabled'] == true ||
+          json['early_access_enabled'] == 1 ||
+          json['early_access_enabled'] == '1',
+      earlyAccessUntil: json['early_access_until'],
       publishedAt: json['published_at'],
       createdAt: json['created_at'],
     );
@@ -61,8 +72,13 @@ class MusicVideoModel {
       DateTime.tryParse(createdAt ?? '') ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// True while this release is inside the 3-day Member Early Access window.
+  /// True ONLY when Super Admin explicitly enabled 3-Day Early Access and the window has not expired.
   bool get isEarlyAccessWindow {
+    if (!earlyAccessEnabled) return false;
+    final until = DateTime.tryParse(earlyAccessUntil ?? '');
+    if (until != null) {
+      return DateTime.now().toUtc().isBefore(until.toUtc());
+    }
     final dt = DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? '');
     if (dt == null) return false;
     final diff = DateTime.now().toUtc().difference(dt.toUtc());
@@ -70,9 +86,12 @@ class MusicVideoModel {
   }
 
   String get earlyAccessCountdownLabel {
-    final dt = DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? '');
-    if (dt == null) return 'EARLY ACCESS';
-    final unlockAt = dt.toUtc().add(const Duration(days: 3));
+    final until = DateTime.tryParse(earlyAccessUntil ?? '');
+    final unlockAt = until?.toUtc() ??
+        (DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? ''))
+            ?.toUtc()
+            .add(const Duration(days: 3));
+    if (unlockAt == null) return 'EARLY ACCESS';
     final remaining = unlockAt.difference(DateTime.now().toUtc());
     if (remaining.inDays >= 1) return '${remaining.inDays}D LEFT';
     if (remaining.inHours >= 1) return '${remaining.inHours}H LEFT';

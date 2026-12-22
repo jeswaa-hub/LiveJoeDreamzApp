@@ -48,6 +48,95 @@ class _PodcastApplyScreenState extends State<PodcastApplyScreen> {
   final _instagramController = TextEditingController();
   final _tiktokController = TextEditingController();
   bool _isSubmitting = false;
+  DateTime? _selectedMonday;
+  Set<String> _blockedMondays = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBlockedMondays();
+  }
+
+  Future<void> _loadBlockedMondays() async {
+    final blocked = await PodcastService().getBlockedMondays();
+    if (mounted) {
+      setState(() {
+        _blockedMondays = blocked;
+        if (_selectedMonday != null && _blockedMondays.contains(_formatYmd(_selectedMonday!))) {
+          _selectedMonday = null;
+        }
+      });
+    }
+  }
+
+  String _formatYmd(DateTime d) {
+    final y = d.year.toString().padLeft(4, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$y-$m-$day';
+  }
+
+  String _formatDisplayDate(DateTime d) {
+    const months = [
+      '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return 'Mon, ${months[d.month]} ${d.day}, ${d.year}';
+  }
+
+  DateTime _nextAvailableMonday(DateTime from, DateTime last) {
+    var cursor = DateTime(from.year, from.month, from.day);
+    while (cursor.weekday != DateTime.monday) {
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    while (_blockedMondays.contains(_formatYmd(cursor)) && cursor.isBefore(last)) {
+      cursor = cursor.add(const Duration(days: 7));
+    }
+    return cursor;
+  }
+
+  Future<void> _pickPreferredMonday() async {
+    final now = DateTime.now();
+    final firstDate = DateTime(now.year, now.month, now.day);
+    final lastDate = DateTime(now.year + 1, now.month, now.day);
+    final initialDate = (_selectedMonday != null &&
+            !_selectedMonday!.isBefore(firstDate) &&
+            !_blockedMondays.contains(_formatYmd(_selectedMonday!)))
+        ? _selectedMonday!
+        : _nextAvailableMonday(firstDate, lastDate);
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: 'SELECT AN AVAILABLE MONDAY',
+      selectableDayPredicate: (day) {
+        if (day.weekday != DateTime.monday) return false;
+        return !_blockedMondays.contains(_formatYmd(day));
+      },
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.dark(
+              primary: AppColors.cyan,
+              onPrimary: Color(0xFF051424),
+              surface: Color(0xFF0A1929),
+              onSurface: Colors.white,
+            ),
+            dialogTheme: const DialogThemeData(
+              backgroundColor: Color(0xFF0A1929),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null && mounted) {
+      setState(() => _selectedMonday = picked);
+    }
+  }
 
   @override
   void dispose() {
@@ -83,6 +172,7 @@ class _PodcastApplyScreenState extends State<PodcastApplyScreen> {
       phone: phoneToSend,
       bio: _bioController.text.trim().isNotEmpty ? _bioController.text.trim() : null,
       socialLinks: socialLinks.isNotEmpty ? socialLinks : null,
+      preferredDate: _selectedMonday != null ? _formatYmd(_selectedMonday!) : null,
     );
 
     if (mounted) {
@@ -183,6 +273,56 @@ class _PodcastApplyScreenState extends State<PodcastApplyScreen> {
                                     if (digits.length != 10) return 'Enter a valid 10-digit US phone number';
                                     return null;
                                   },
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              _buildField(
+                                label: 'PREFERRED MONDAY (OPTIONAL)',
+                                icon: Icons.calendar_today_rounded,
+                                child: GestureDetector(
+                                  onTap: _pickPreferredMonday,
+                                  behavior: HitTestBehavior.opaque,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF071321),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: _selectedMonday != null
+                                            ? AppColors.cyan.withValues(alpha: 0.55)
+                                            : Colors.white.withValues(alpha: 0.10),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.event_available_rounded,
+                                          size: 18,
+                                          color: _selectedMonday != null ? AppColors.cyan : AppColors.textMuted,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            _selectedMonday != null
+                                                ? _formatDisplayDate(_selectedMonday!)
+                                                : 'Choose an available Monday',
+                                            style: AppColors.geistMedium(14).copyWith(
+                                              color: _selectedMonday != null ? Colors.white : AppColors.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_selectedMonday != null)
+                                          GestureDetector(
+                                            onTap: () => setState(() => _selectedMonday = null),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 18,
+                                              color: AppColors.textMuted,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],

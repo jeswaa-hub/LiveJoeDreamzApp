@@ -39,10 +39,10 @@ class MediaScreenState extends State<MediaScreen> with SingleTickerProviderState
   Future<void> refresh() async {
     switch (_tabController.index) {
       case 0:
-        _musicVideosKey.currentState?.refresh();
+        _podcastKey.currentState?.refresh();
         break;
       case 1:
-        _podcastKey.currentState?.refresh();
+        _musicVideosKey.currentState?.refresh();
         break;
     }
   }
@@ -87,7 +87,7 @@ class MediaScreenState extends State<MediaScreen> with SingleTickerProviderState
                   ),
                   const Spacer(),
                   // "Be a Guest" Header Action (Visible on Podcast Tab)
-                  if (_tabController.index == 1) ...[
+                  if (_tabController.index == 0) ...[
                     GestureDetector(
                       onTap: () {
                         Navigator.push(
@@ -162,8 +162,8 @@ class MediaScreenState extends State<MediaScreen> with SingleTickerProviderState
                           style: AppColors.geistMedium(13).copyWith(color: AppColors.textPrimary),
                           decoration: InputDecoration(
                             hintText: _tabController.index == 0
-                                ? 'Search music videos...'
-                                : 'Search podcast episodes...',
+                                ? 'Search podcast episodes...'
+                                : 'Search music videos...',
                             hintStyle: AppColors.geistMedium(13).copyWith(
                               color: AppColors.textMuted.withValues(alpha: 0.5),
                             ),
@@ -209,9 +209,9 @@ class MediaScreenState extends State<MediaScreen> with SingleTickerProviderState
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.music_note_rounded, size: 15),
+                        Icon(Icons.podcasts_rounded, size: 15),
                         SizedBox(width: 6),
-                        Text('Music Videos'),
+                        Text('D.R.E.A.M. Podcast'),
                       ],
                     ),
                   ),
@@ -220,9 +220,9 @@ class MediaScreenState extends State<MediaScreen> with SingleTickerProviderState
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.podcasts_rounded, size: 15),
+                        Icon(Icons.music_note_rounded, size: 15),
                         SizedBox(width: 6),
-                        Text('D.R.E.A.M. Podcast'),
+                        Text('Music Videos'),
                       ],
                     ),
                   ),
@@ -235,8 +235,8 @@ class MediaScreenState extends State<MediaScreen> with SingleTickerProviderState
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  MusicVideosScreen(key: _musicVideosKey),
                   PodcastScreen(key: _podcastKey),
+                  MusicVideosScreen(key: _musicVideosKey),
                 ],
               ),
             ),

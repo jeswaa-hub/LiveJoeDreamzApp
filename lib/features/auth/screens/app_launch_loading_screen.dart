@@ -10,12 +10,12 @@ import 'package:dream_community_app/features/admin/screens/admin_dashboard_scree
 import 'package:dream_community_app/features/auth/screens/login_screen.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 
-/// Minimalist Threads-inspired App Launch Loading Screen for LiveJoeDreamz.
+/// Kinetic App Launch Loading Screen for LiveJoeDreamz.
 /// Sequence:
-/// 1. Full jumping silhouette (center) fills smoothly feet -> fingertips in pure white.
-/// 2. "LIVEJOEDREAMZ" (bottom) flows letter-by-letter in pure white to 100%.
-/// 3. At 100%, the launch screen vibrates/shakes briefly, then opens bottom-to-top
-///    with an organic distorted liquid-wave shape revealing the destination screen.
+/// 1. Small realistic athletic silhouette (`run_1.png`..`run_5.png`) sprints in from the left.
+/// 2. Plants and coils in takeoff crouch (`run_6.png`) at dead-center.
+/// 3. Launches upward into the official jumping silhouette end pose (`joe_silhouette_white.png`),
+///    suddenly scaling up to full hero size, then micro-shake + bottom-to-top liquid wave reveal.
 class AppLaunchLoadingScreen extends StatefulWidget {
   const AppLaunchLoadingScreen({super.key});
 
@@ -25,9 +25,18 @@ class AppLaunchLoadingScreen extends StatefulWidget {
 
 class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     with TickerProviderStateMixin {
+  static const List<String> _runFrames = [
+    'assets/images/runner/run_1.png',
+    'assets/images/runner/run_2.png',
+    'assets/images/runner/run_3.png',
+    'assets/images/runner/run_4.png',
+    'assets/images/runner/run_5.png',
+  ];
+  static const String _crouchFrame = 'assets/images/runner/run_6.png';
+  static const String _jumpEndPose = 'assets/images/joe_silhouette_white.png';
+
   late final AnimationController _entryController;
   late final Animation<double> _entryOpacity;
-  late final Animation<double> _logoScale;
 
   late final AnimationController _fillController;
   late final Animation<double> _fillAnimation;
@@ -38,38 +47,36 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
 
   Widget? _destinationWidget;
   Completer<void>? _authCheckCompleter;
+  bool _precached = false;
 
   @override
   void initState() {
     super.initState();
 
-    // 1. Quiet spring pop-in
+    // 1. Quick clean fade-in
     _entryController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 320),
     );
     _entryOpacity = CurvedAnimation(
       parent: _entryController,
-      curve: const Interval(0.0, 0.72, curve: Curves.easeOut),
-    );
-    _logoScale = Tween<double>(begin: 0.88, end: 1.0).animate(
-      CurvedAnimation(parent: _entryController, curve: Curves.easeOutBack),
+      curve: Curves.easeOut,
     );
 
-    // 2. Smooth 0% -> 100% fill for silhouette + LIVEJOEDREAMZ
+    // 2. Main sequence: 0..58% small runner sprint -> 58..66% takeoff crouch -> 66..100% jump & sudden scale-up
     _fillController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1550),
+      duration: const Duration(milliseconds: 1850),
     );
     _fillAnimation = CurvedAnimation(
       parent: _fillController,
-      curve: Curves.easeInOutQuart,
+      curve: Curves.linear,
     );
 
-    // 3. Subtle energetic micro-shake on the silhouette once 100% loaded
+    // 3. Subtle energetic micro-shake on the jumping silhouette once 100% loaded
     _shakeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: const Duration(milliseconds: 260),
     );
 
     // 4. Bottom-to-top distorted wave reveal
@@ -96,6 +103,17 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     _authCheckCompleter = Completer<void>();
     _checkAuth();
     _runLaunchSequence();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_precached) {
+      _precached = true;
+      for (final asset in [..._runFrames, _crouchFrame, _jumpEndPose]) {
+        precacheImage(AssetImage(asset), context);
+      }
+    }
   }
 
   Future<void> _checkAuth() async {
@@ -135,10 +153,10 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
 
   Future<void> _runLaunchSequence() async {
     _entryController.forward();
-    await Future.delayed(const Duration(milliseconds: 160));
+    await Future.delayed(const Duration(milliseconds: 100));
     if (!mounted) return;
 
-    // Fill silhouette & LIVEJOEDREAMZ to 100%
+    // Run -> Crouch -> Jump & Scale up into full jumping end pose
     await _fillController.forward();
     if (!mounted) return;
 
@@ -147,13 +165,12 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     }
     if (!mounted) return;
 
-    // Brief hold at full 100% white, then vibrate/shake!
-    await Future.delayed(const Duration(milliseconds: 120));
+    // Brief hold in the full-size jumping pose, then subtle shake & wave reveal
+    await Future.delayed(const Duration(milliseconds: 140));
     if (!mounted) return;
     await _shakeController.forward();
     if (!mounted) return;
 
-    // Open bottom-to-top with distorted wave shape
     _revealController.forward();
   }
 
@@ -164,59 +181,6 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     _shakeController.dispose();
     _revealController.dispose();
     super.dispose();
-  }
-
-  /// Rising pure-white fill inside Joe's full silhouette (reaches 100% solid white including fingertips)
-  Widget _buildRisingSilhouette(double progress, double height) {
-    if (progress >= 0.995) {
-      return Image.asset(
-        'assets/images/joe_silhouette_white.png',
-        height: height,
-        fit: BoxFit.contain,
-      );
-    }
-
-    const feather = 0.14;
-    final rawLead = progress * (1.0 + feather);
-    final lead = rawLead.clamp(0.0, 1.0);
-    final trail = (rawLead - feather).clamp(0.0, 1.0);
-
-    return SizedBox(
-      height: height,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Opacity(
-            opacity: 0.14,
-            child: Image.asset(
-              'assets/images/joe_silhouette_white.png',
-              height: height,
-              fit: BoxFit.contain,
-            ),
-          ),
-          ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (bounds) {
-              return LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  Colors.white,
-                  Colors.white,
-                  Colors.white.withValues(alpha: 0.0),
-                ],
-                stops: [0.0, trail, lead],
-              ).createShader(bounds);
-            },
-            child: Image.asset(
-              'assets/images/joe_silhouette_white.png',
-              height: height,
-              fit: BoxFit.contain,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   /// Threads-inspired pure-white letter-by-letter flowing "LIVEJOEDREAMZ" (reaches 100% solid white!)
@@ -276,6 +240,88 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
     );
   }
 
+  /// Small realistic running silhouette (`run_1`..`run_5`) -> takeoff crouch (`run_6`) ->
+  /// explosive jump & sudden scale-up into `joe_silhouette_white.png` end pose.
+  Widget _buildAnimatedSilhouetteStage(
+    double rawT,
+    double shakeDx,
+    double shakeDy,
+    double silhouetteHeight,
+  ) {
+    const double runEnd = 0.58;
+    const double takeoffEnd = 0.66;
+    final double runnerSize = silhouetteHeight * 0.54;
+    final double groundY = silhouetteHeight * 0.22;
+
+    if (rawT < takeoffEnd) {
+      String frameAsset;
+      double dx;
+      double dy;
+
+      if (rawT < runEnd) {
+        final runT = (rawT / runEnd).clamp(0.0, 1.0);
+        // Sprints in from left (-96px) to dead-center (0px)
+        dx = -96.0 * (1.0 - Curves.easeOutCubic.transform(runT));
+        // 3 full 5-frame sprint cycles (15 crisp stride frames)
+        final frameIndex = (runT * 15.0).floor() % _runFrames.length;
+        frameAsset = _runFrames[frameIndex];
+        final strideBounce = -math.sin(runT * 6 * math.pi).abs() * 5.0;
+        dy = groundY + strideBounce;
+      } else {
+        final crouchT = ((rawT - runEnd) / (takeoffEnd - runEnd)).clamp(0.0, 1.0);
+        dx = 0.0;
+        frameAsset = _crouchFrame;
+        dy = groundY + (4.0 * Curves.easeInOut.transform(crouchT));
+      }
+
+      return SizedBox(
+        height: silhouetteHeight,
+        width: silhouetteHeight * 1.45,
+        child: Center(
+          child: Transform.translate(
+            offset: Offset(dx, dy),
+            child: Image.asset(
+              frameAsset,
+              height: runnerSize,
+              width: runnerSize,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Phase 3 (0.66 -> 1.00): Explosive jump + sudden scale-up into the official jumping end pose!
+    final jumpT = ((rawT - takeoffEnd) / (1.0 - takeoffEnd)).clamp(0.0, 1.0);
+    final scaleCurve = Curves.easeOutBack.transform(jumpT);
+    final liftCurve = Curves.easeOutCubic.transform(jumpT);
+
+    // Starts small (0.38x) right at takeoff and suddenly bursts up to full 1.0x hero size!
+    final currentScale = 0.38 + (0.62 * scaleCurve);
+    final leapArc = -22.0 * math.sin(jumpT * math.pi);
+    final jumpDy = (groundY * (1.0 - liftCurve)) + leapArc;
+
+    return SizedBox(
+      height: silhouetteHeight,
+      width: silhouetteHeight * 1.45,
+      child: Center(
+        child: Transform.translate(
+          offset: Offset(shakeDx, jumpDy + shakeDy),
+          child: Transform.scale(
+            scale: currentScale,
+            child: Image.asset(
+              _jumpEndPose,
+              height: silhouetteHeight,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -288,7 +334,7 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
               child: _destinationWidget!,
             ),
 
-          // Layer 1: Launch screen overlay (shakes on 100%, then lifts bottom-to-top with distorted wave)
+          // Layer 1: Launch screen overlay
           AnimatedBuilder(
             animation: Listenable.merge([
               _entryController,
@@ -297,17 +343,18 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
               _revealController,
             ]),
             builder: (context, _) {
-              final progress = _fillAnimation.value;
+              final rawT = _fillAnimation.value;
+              final wordProgress = Curves.easeInOutCubic.transform(rawT);
               final shakeT = _shakeController.value;
               final revealT = _revealAnimation.value;
 
-              // Subtle, crisp damped shake applied exclusively to the silhouette
-              double dx = 0;
-              double dy = 0;
+              // Crisp damped shake once the jumping end pose hits 100%
+              double shakeDx = 0;
+              double shakeDy = 0;
               if (shakeT > 0 && shakeT < 1) {
                 final envelope = math.sin(shakeT * math.pi);
-                dx = math.sin(shakeT * 8 * math.pi) * 3.8 * envelope;
-                dy = math.cos(shakeT * 10 * math.pi) * 1.4 * envelope;
+                shakeDx = math.sin(shakeT * 8 * math.pi) * 3.8 * envelope;
+                shakeDy = math.cos(shakeT * 10 * math.pi) * 1.4 * envelope;
               }
 
               return ClipPath(
@@ -336,24 +383,23 @@ class _AppLaunchLoadingScreenState extends State<AppLaunchLoadingScreen>
                               children: [
                                 const Spacer(flex: 5),
 
-                                // Centerpiece: Full unclipped jumping silhouette (shakes subtly on 100%)
+                                // Centerpiece: Small realistic runner -> crouch -> explosive jump end pose
                                 Opacity(
                                   opacity: _entryOpacity.value,
-                                  child: Transform.translate(
-                                    offset: Offset(dx, dy),
-                                    child: Transform.scale(
-                                      scale: _logoScale.value,
-                                      child: _buildRisingSilhouette(progress, silhouetteHeight),
-                                    ),
+                                  child: _buildAnimatedSilhouetteStage(
+                                    rawT,
+                                    shakeDx,
+                                    shakeDy,
+                                    silhouetteHeight,
                                   ),
                                 ),
 
                                 const Spacer(flex: 4),
 
-                                // Bottom (steady): Flowing white LIVEJOEDREAMZ
+                                // Bottom: Flowing white LIVEJOEDREAMZ
                                 Opacity(
                                   opacity: _entryOpacity.value,
-                                  child: _buildFlowingWordmark(progress, wordFontSize),
+                                  child: _buildFlowingWordmark(wordProgress, wordFontSize),
                                 ),
 
                                 SizedBox(height: (maxH * 0.065).clamp(36.0, 60.0)),

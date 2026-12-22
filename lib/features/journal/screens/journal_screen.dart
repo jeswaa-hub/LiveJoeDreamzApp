@@ -10,6 +10,8 @@ import 'package:dream_community_app/features/journal/screens/journal_entry_detai
 import 'package:dream_community_app/features/journal/widgets/journal_paywall_modal.dart';
 import 'package:dream_community_app/core/widgets/dream_toast.dart';
 import 'package:dream_community_app/shared/widgets/skeleton.dart';
+import 'package:dream_community_app/shared/widgets/dream_network_image.dart';
+import 'package:dream_community_app/features/journal/widgets/journal_video_thumbnail.dart';
 
 import 'package:dream_community_app/features/journal/screens/journal_checkout_screen.dart';
 import 'package:dream_community_app/features/community_tier/services/tier_service.dart';
@@ -49,6 +51,8 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
   String _userName = 'Joshua';
   bool _isSearchVisible = false;
   String _searchQuery = '';
+  String _searchMediaFilter = 'all'; // 'all', 'photos', 'videos'
+  DateTime? _searchDateFilter;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
 
@@ -61,6 +65,21 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
 
   Future<void> refresh() async {
     await _checkAccessAndLoad();
+  }
+
+  /// Opens the Add Journal Entry modal directly from a Home Screen Quick Action
+  /// (or displays the unlock paywall if the user does not own the Journal package).
+  Future<void> openNewEntryFromShortcut() async {
+    final hasAccess = await _checkHasJournalAccess();
+    if (!mounted) return;
+    if (hasAccess && _showCoverAnimation) {
+      setState(() => _showCoverAnimation = false);
+      widget.onCoverAnimationChanged?.call(false);
+    }
+    await Future.delayed(const Duration(milliseconds: 80));
+    if (mounted) {
+      _openNewEntryModal();
+    }
   }
 
   late AnimationController _paywallAnimController;
@@ -171,10 +190,35 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
     }
   }
 
+  static const List<String> _fullMonthNames = [
+    '', 'january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december',
+  ];
+
+  String _searchableDateText(String rawDate) {
+    final dt = DateTime.tryParse(rawDate);
+    if (dt == null) return rawDate.toLowerCase();
+    final fullMonth = _fullMonthNames[dt.month];
+    final shortMonth = _getMonthName(dt.month).toLowerCase();
+    final dayPadded = dt.day.toString().padLeft(2, '0');
+    final monthPadded = dt.month.toString().padLeft(2, '0');
+    return '$rawDate $fullMonth ${dt.day} ${dt.year} $fullMonth $dayPadded $shortMonth ${dt.day} $shortMonth $dayPadded $monthPadded/$dayPadded/${dt.year} ${dt.month}/${dt.day}/${dt.year} $monthPadded/$dayPadded ${dt.month}/${dt.day}';
+  }
+
   List<JournalEntryModel> get _filteredEntries {
     var list = _entries;
     if (_activeFilterTab == 'favorites') {
       list = list.where((e) => e.isFavorite == true).toList();
+    }
+    if (_searchMediaFilter == 'photos') {
+      list = list.where((e) => e.media.any((m) => !m.isVideo)).toList();
+    } else if (_searchMediaFilter == 'videos') {
+      list = list.where((e) => e.media.any((m) => m.isVideo)).toList();
+    }
+    if (_searchDateFilter != null) {
+      final targetYmd =
+          '${_searchDateFilter!.year.toString().padLeft(4, '0')}-${_searchDateFilter!.month.toString().padLeft(2, '0')}-${_searchDateFilter!.day.toString().padLeft(2, '0')}';
+      list = list.where((e) => e.entryDate.startsWith(targetYmd)).toList();
     }
     final q = _searchQuery.trim().toLowerCase();
     if (q.isNotEmpty) {
@@ -187,7 +231,7 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
           e.energy ?? '',
           e.amigos ?? '',
           e.mindset ?? '',
-          e.entryDate,
+          _searchableDateText(e.entryDate),
         ].join(' ').toLowerCase();
         return haystack.contains(q);
       }).toList();
@@ -223,6 +267,8 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
       if (!_isSearchVisible) {
         _searchController.clear();
         _searchQuery = '';
+        _searchMediaFilter = 'all';
+        _searchDateFilter = null;
         _searchFocusNode.unfocus();
       } else {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -230,6 +276,36 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
         });
       }
     });
+  }
+
+  Future<void> _pickSearchDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _searchDateFilter ?? now,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 2),
+      helpText: 'JUMP TO JOURNAL DATE',
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.dark(
+              primary: AppColors.cyan,
+              onPrimary: Color(0xFF051424),
+              surface: Color(0xFF0A1929),
+              onSurface: Colors.white,
+            ),
+            dialogTheme: const DialogThemeData(
+              backgroundColor: Color(0xFF0A1929),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() => _searchDateFilter = picked);
+    }
   }
 
   void _toggleFavoritesFilter() {
@@ -737,55 +813,126 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
                     ),
                   ),
 
-                  // Inline Minimal Search Bar (collapsible)
-                  if (_isSearchVisible)
+                  // WhatsApp-Style Smart Search Bar + Quick Filters (collapsible)
+                  if (_isSearchVisible) ...[
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                       child: Container(
-                        height: 42,
+                        height: 44,
                         decoration: BoxDecoration(
                           color: const Color(0xFF0A1929),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
+                            color: _searchQuery.isNotEmpty || _searchDateFilter != null
+                                ? AppColors.cyan.withValues(alpha: 0.40)
+                                : Colors.white.withValues(alpha: 0.08),
                           ),
                         ),
-                        child: TextField(
-                          controller: _searchController,
-                          focusNode: _searchFocusNode,
-                          onChanged: (v) => setState(() => _searchQuery = v),
-                          style: AppColors.geistMedium(13).copyWith(
-                            color: const Color(0xFFF4F7FA),
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'Search entries...',
-                            hintStyle: AppColors.geistMedium(13).copyWith(
-                              color: const Color(0xFF52657A),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _searchController,
+                                focusNode: _searchFocusNode,
+                                onChanged: (v) => setState(() => _searchQuery = v),
+                                style: AppColors.geistMedium(13).copyWith(
+                                  color: const Color(0xFFF4F7FA),
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: 'Search dream, keyword, or date (e.g. Dec 14)...',
+                                  hintStyle: AppColors.geistMedium(12.5).copyWith(
+                                    color: const Color(0xFF52657A),
+                                  ),
+                                  prefixIcon: const Icon(
+                                    Icons.search_rounded,
+                                    color: Color(0xFF52657A),
+                                    size: 18,
+                                  ),
+                                  border: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                              ),
                             ),
-                            prefixIcon: const Icon(
-                              Icons.search_rounded,
-                              color: Color(0xFF52657A),
-                              size: 18,
+                            if (_searchQuery.isNotEmpty)
+                              IconButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                                tooltip: 'Clear search',
+                                splashRadius: 18,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: Color(0xFF7B91A8),
+                                  size: 16,
+                                ),
+                              ),
+                            // Jump-to-Date Calendar Button (WhatsApp style)
+                            IconButton(
+                              onPressed: _pickSearchDate,
+                              tooltip: 'Filter by date',
+                              splashRadius: 18,
+                              icon: Icon(
+                                Icons.calendar_today_rounded,
+                                color: _searchDateFilter != null
+                                    ? AppColors.cyan
+                                    : const Color(0xFF7B91A8),
+                                size: 17,
+                              ),
                             ),
-                            suffixIcon: _searchQuery.isNotEmpty
-                                ? IconButton(
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() => _searchQuery = '');
-                                    },
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      color: Color(0xFF7B91A8),
-                                      size: 16,
-                                    ),
-                                  )
-                                : null,
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                          ),
+                          ],
                         ),
                       ),
                     ),
+                    // WhatsApp-Style Quick Filter Chips (Photos / Videos / Favorites / Date)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _searchQuickFilterChip(
+                              icon: Icons.photo_outlined,
+                              label: 'Photos',
+                              isSelected: _searchMediaFilter == 'photos',
+                              onTap: () => setState(() {
+                                _searchMediaFilter =
+                                    _searchMediaFilter == 'photos' ? 'all' : 'photos';
+                              }),
+                            ),
+                            const SizedBox(width: 8),
+                            _searchQuickFilterChip(
+                              icon: Icons.videocam_outlined,
+                              label: 'Videos',
+                              isSelected: _searchMediaFilter == 'videos',
+                              onTap: () => setState(() {
+                                _searchMediaFilter =
+                                    _searchMediaFilter == 'videos' ? 'all' : 'videos';
+                              }),
+                            ),
+                            const SizedBox(width: 8),
+                            _searchQuickFilterChip(
+                              icon: Icons.star_outline_rounded,
+                              label: 'Favorites',
+                              isSelected: isFavoritesOnly,
+                              onTap: _toggleFavoritesFilter,
+                            ),
+                            if (_searchDateFilter != null) ...[
+                              const SizedBox(width: 8),
+                              _searchQuickFilterChip(
+                                icon: Icons.event_rounded,
+                                label:
+                                    '${_getMonthName(_searchDateFilter!.month)} ${_searchDateFilter!.day}',
+                                isSelected: true,
+                                showClose: true,
+                                onTap: () => setState(() => _searchDateFilter = null),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
 
                   // Clean Minimal Filter Bar (All / D / R / E / A / M)
                   Padding(
@@ -821,6 +968,9 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
                                 itemCount: filtered.length,
                                 itemBuilder: (context, index) {
                                   final entry = filtered[index];
+                                  if (_searchQuery.trim().isNotEmpty) {
+                                    return _whatsappSearchResultCard(entry, _searchQuery.trim());
+                                  }
                                   return _minimalistEntryCard(entry);
                                 },
                               ),
@@ -921,6 +1071,274 @@ class JournalScreenState extends State<JournalScreen> with TickerProviderStateMi
             label,
             style: AppColors.geistBold(12).copyWith(
               color: isSelected ? AppColors.background : const Color(0xFF8BA3B8),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchQuickFilterChip({
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+    bool showClose = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppColors.cyan.withValues(alpha: 0.16)
+              : const Color(0xFF0A1929),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected
+                ? AppColors.cyan.withValues(alpha: 0.55)
+                : Colors.white.withValues(alpha: 0.08),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: isSelected ? AppColors.cyan : const Color(0xFF8BA3B8),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: AppColors.geistMedium(12).copyWith(
+                color: isSelected ? AppColors.cyan : const Color(0xFFCBD5E1),
+              ),
+            ),
+            if (showClose) ...[
+              const SizedBox(width: 4),
+              const Icon(Icons.close_rounded, size: 13, color: AppColors.cyan),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Builds a highlighted TextSpan with every occurrence of [query] styled in bold cyan.
+  TextSpan _buildHighlightedSpan(
+    String text,
+    String query,
+    TextStyle baseStyle,
+    TextStyle highlightStyle,
+  ) {
+    final lowerText = text.toLowerCase();
+    final lowerQuery = query.toLowerCase();
+    if (lowerQuery.isEmpty) return TextSpan(text: text, style: baseStyle);
+
+    final spans = <TextSpan>[];
+    int start = 0;
+    while (true) {
+      final idx = lowerText.indexOf(lowerQuery, start);
+      if (idx == -1) {
+        if (start < text.length) {
+          spans.add(TextSpan(text: text.substring(start), style: baseStyle));
+        }
+        break;
+      }
+      if (idx > start) {
+        spans.add(TextSpan(text: text.substring(start, idx), style: baseStyle));
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(idx, idx + query.length),
+          style: highlightStyle,
+        ),
+      );
+      start = idx + query.length;
+    }
+    return TextSpan(children: spans);
+  }
+
+  /// Finds the best matching section & snippet around [query] for WhatsApp-style search results.
+  ({String section, String snippet}) _findSearchMatchSnippet(
+    JournalEntryModel entry,
+    String query,
+  ) {
+    final lowerQ = query.toLowerCase();
+    final fields = <({String label, String? text})>[
+      (label: 'DREAM', text: entry.dream),
+      (label: 'D · Destination', text: entry.destination),
+      (label: 'R · Reason', text: entry.reason),
+      (label: 'E · Energy', text: entry.energy),
+      (label: 'A · Amigos', text: entry.amigos),
+      (label: 'M · Mindset', text: entry.mindset),
+    ];
+
+    for (final f in fields) {
+      final raw = f.text?.trim();
+      if (raw == null || raw.isEmpty) continue;
+      final clean = raw.replaceAll(RegExp(r'\s+'), ' ');
+      final idx = clean.toLowerCase().indexOf(lowerQ);
+      if (idx != -1) {
+        // Center snippet around the matched keyword
+        final snippetStart = (idx - 32).clamp(0, clean.length);
+        final snippetEnd = (idx + query.length + 72).clamp(0, clean.length);
+        final prefix = snippetStart > 0 ? '...' : '';
+        final suffix = snippetEnd < clean.length ? '...' : '';
+        return (
+          section: f.label,
+          snippet: '$prefix${clean.substring(snippetStart, snippetEnd)}$suffix',
+        );
+      }
+    }
+
+    // Fallback when matched by date
+    final preview = _getEntryPreview(entry) ?? entry.displayTitle;
+    return (section: 'Date Match', snippet: preview);
+  }
+
+  /// WhatsApp-style search result row with bold cyan highlighted keyword + right media thumbnail.
+  Widget _whatsappSearchResultCard(JournalEntryModel entry, String query) {
+    final parsedDate = DateTime.tryParse(entry.entryDate);
+    final dateLabel = parsedDate != null
+        ? '${_getMonthName(parsedDate.month)} ${parsedDate.day}, ${parsedDate.year}'
+        : entry.entryDate;
+    final match = _findSearchMatchSnippet(entry, query);
+    final firstMedia = entry.media.isNotEmpty ? entry.media.first : null;
+    final hasPhoto = entry.media.any((m) => !m.isVideo);
+    final hasVideo = entry.media.any((m) => m.isVideo);
+
+    final titleBase = AppColors.soraBold(13.5).copyWith(color: const Color(0xFFF4F7FA));
+    final titleHi = AppColors.soraBold(13.5).copyWith(color: AppColors.cyan);
+    final bodyBase = AppColors.geistMedium(12.5).copyWith(
+      color: const Color(0xFF94A3B8),
+      height: 1.4,
+    );
+    final bodyHi = AppColors.geistBold(12.5).copyWith(
+      color: AppColors.cyan,
+      height: 1.4,
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Material(
+          color: const Color(0xFF0A1929),
+          child: InkWell(
+            onTap: () => _showEntryDetail(entry),
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.07),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: RichText(
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                text: _buildHighlightedSpan(
+                                  entry.displayTitle,
+                                  query,
+                                  titleBase,
+                                  titleHi,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              dateLabel,
+                              style: AppColors.geistMedium(11).copyWith(
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (hasPhoto || hasVideo) ...[
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2, right: 5),
+                                child: Icon(
+                                  hasVideo ? Icons.videocam_outlined : Icons.photo_camera_outlined,
+                                  size: 13,
+                                  color: const Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                            Expanded(
+                              child: RichText(
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                text: _buildHighlightedSpan(
+                                  match.snippet,
+                                  query,
+                                  bodyBase,
+                                  bodyHi,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          match.section,
+                          style: AppColors.geistBold(10).copyWith(
+                            color: AppColors.cyan.withValues(alpha: 0.75),
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (firstMedia != null) ...[
+                    const SizedBox(width: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: 50,
+                        height: 50,
+                        child: firstMedia.isVideo
+                            ? JournalVideoThumbnail(
+                                videoUrl: firstMedia.fileUrl,
+                                playIconSize: 16,
+                                showVideoLabel: false,
+                              )
+                            : DreamNetworkImage(
+                                imageUrl: firstMedia.fileUrl,
+                                fit: BoxFit.cover,
+                                cacheWidth: 160,
+                                placeholder: (_) => Container(
+                                  color: const Color(0xFF0E2238),
+                                  child: const Icon(
+                                    Icons.photo_outlined,
+                                    size: 18,
+                                    color: Color(0xFF52657A),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),

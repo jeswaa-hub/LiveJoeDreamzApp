@@ -10,11 +10,14 @@ class PodcastModel {
   final int? durationSeconds;
   final String? audioUrl;
   final String? videoUrl;
+  final String? captionsUrl;
   final String? thumbnailUrl;
   final String? guestName;
   final String? guestTitle;
   final List<String>? tags;
   final String status;
+  final bool earlyAccessEnabled;
+  final String? earlyAccessUntil;
   final String? publishedAt;
   final String? createdAt;
 
@@ -28,11 +31,14 @@ class PodcastModel {
     this.durationSeconds,
     this.audioUrl,
     this.videoUrl,
+    this.captionsUrl,
     this.thumbnailUrl,
     this.guestName,
     this.guestTitle,
     this.tags,
     this.status = 'draft',
+    this.earlyAccessEnabled = false,
+    this.earlyAccessUntil,
     this.publishedAt,
     this.createdAt,
   });
@@ -48,11 +54,16 @@ class PodcastModel {
       durationSeconds: json['duration_seconds'],
       audioUrl: _resolveUrl(json['audio_url']),
       videoUrl: _resolveUrl(json['video_url']),
+      captionsUrl: _resolveUrl(json['captions_url']),
       thumbnailUrl: _resolveUrl(json['thumbnail_url']),
       guestName: json['guest_name'],
       guestTitle: json['guest_title'],
       tags: json['tags'] != null ? List<String>.from(json['tags']) : null,
       status: json['status'] ?? 'draft',
+      earlyAccessEnabled: json['early_access_enabled'] == true ||
+          json['early_access_enabled'] == 1 ||
+          json['early_access_enabled'] == '1',
+      earlyAccessUntil: json['early_access_until'],
       publishedAt: json['published_at'],
       createdAt: json['created_at'],
     );
@@ -81,8 +92,13 @@ class PodcastModel {
       DateTime.tryParse(createdAt ?? '') ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// True while this episode is inside the 3-day Member Early Access window.
+  /// True ONLY when Super Admin explicitly enabled 3-Day Early Access and the window has not expired.
   bool get isEarlyAccessWindow {
+    if (!earlyAccessEnabled) return false;
+    final until = DateTime.tryParse(earlyAccessUntil ?? '');
+    if (until != null) {
+      return DateTime.now().toUtc().isBefore(until.toUtc());
+    }
     final dt = DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? '');
     if (dt == null) return false;
     final diff = DateTime.now().toUtc().difference(dt.toUtc());
@@ -90,9 +106,12 @@ class PodcastModel {
   }
 
   String get earlyAccessCountdownLabel {
-    final dt = DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? '');
-    if (dt == null) return 'EARLY ACCESS';
-    final unlockAt = dt.toUtc().add(const Duration(days: 3));
+    final until = DateTime.tryParse(earlyAccessUntil ?? '');
+    final unlockAt = until?.toUtc() ??
+        (DateTime.tryParse(publishedAt ?? '') ?? DateTime.tryParse(createdAt ?? ''))
+            ?.toUtc()
+            .add(const Duration(days: 3));
+    if (unlockAt == null) return 'EARLY ACCESS';
     final remaining = unlockAt.difference(DateTime.now().toUtc());
     if (remaining.inDays >= 1) return '${remaining.inDays}D LEFT';
     if (remaining.inHours >= 1) return '${remaining.inHours}H LEFT';

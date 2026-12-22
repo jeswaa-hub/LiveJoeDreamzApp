@@ -15,6 +15,19 @@ class JournalEntryMediaModel {
     this.fileType,
   });
 
+  bool get isVideo {
+    final ft = (fileType ?? '').toLowerCase();
+    if (ft == 'video' || ft.contains('video')) return true;
+    final lower = '${fileName.toLowerCase()} ${fileUrl.toLowerCase()}';
+    return lower.contains('.mp4') ||
+        lower.contains('.mov') ||
+        lower.contains('.webm') ||
+        lower.contains('.avi') ||
+        lower.contains('.mkv') ||
+        lower.contains('.m4v') ||
+        lower.contains('.3gp');
+  }
+
   factory JournalEntryMediaModel.fromJson(Map<String, dynamic> json) {
     final rawField = (json['field_name'] ?? 'dream').toString().toLowerCase().trim();
     return JournalEntryMediaModel(

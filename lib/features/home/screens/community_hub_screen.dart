@@ -15,6 +15,7 @@ import 'package:dream_community_app/features/auth/services/auth_service.dart';
 import 'package:dream_community_app/shared/widgets/app_toast.dart';
 import 'package:dream_community_app/core/services/pending_approval_sync_service.dart';
 import 'package:dream_community_app/core/services/local_notification_service.dart';
+import 'package:dream_community_app/core/services/quick_actions_service.dart';
 
 class CommunityHubScreen extends StatefulWidget {
   final int initialIndex;
@@ -52,9 +53,11 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
     PendingApprovalSyncService.instance.onUserDataUpdated.addListener(_onUserDataLiveUpdated);
     PendingApprovalSyncService.instance.checkExistingPending();
     PendingApprovalSyncService.instance.startHeartbeat();
+    QuickActionsService.instance.pendingAction.addListener(_onQuickActionTriggered);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       LocalNotificationService.instance.checkAndConsumePendingRoute();
+      _onQuickActionTriggered();
     });
   }
 
@@ -63,6 +66,7 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
     WidgetsBinding.instance.removeObserver(this);
     PendingApprovalSyncService.instance.onAccessUnlocked.removeListener(_onAccessUnlockedLive);
     PendingApprovalSyncService.instance.onUserDataUpdated.removeListener(_onUserDataLiveUpdated);
+    QuickActionsService.instance.pendingAction.removeListener(_onQuickActionTriggered);
     super.dispose();
   }
 
@@ -74,8 +78,49 @@ class _CommunityHubScreenState extends State<CommunityHubScreen> with WidgetsBin
       _checkPermissions();
       _syncActiveTab(_currentIndex);
       LocalNotificationService.instance.checkAndConsumePendingRoute();
+      _onQuickActionTriggered();
     }
     // Keep heartbeat active in background when minimized in recent apps
+  }
+
+  Future<void> _onQuickActionTriggered() async {
+    if (!mounted) return;
+    final action = QuickActionsService.instance.pendingAction.value;
+    if (action == null || action.isEmpty) return;
+
+    // Ensure permissions are loaded before evaluating gated quick actions
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token');
+    if (token == null || token.isEmpty) return; // Keep pending until user logs in
+
+    QuickActionsService.instance.consumeAction();
+    if (!mounted) return;
+
+    // Pop any pushed sub-routes back to the root hub before routing the shortcut
+    Navigator.of(context).popUntil((route) => route.isFirst);
+
+    switch (action) {
+      case QuickActionsService.actionNewJournal:
+        _switchTabDirect(2);
+        await Future.delayed(const Duration(milliseconds: 140));
+        if (mounted) {
+          _journalKey.currentState?.openNewEntryFromShortcut();
+        }
+        break;
+      case QuickActionsService.actionBookClub:
+        if (_hasCommunityAccess || _isAdmin) {
+          _switchTabDirect(3);
+        } else {
+          TierLockModal.show(context, featureName: 'D.R.E.A.M. Book Club');
+        }
+        break;
+      case QuickActionsService.actionWatchMedia:
+        _switchTabDirect(1);
+        break;
+      case QuickActionsService.actionNotifications:
+        Navigator.of(context).pushNamed('/notifications');
+        break;
+    }
   }
 
   void _onUserDataLiveUpdated() {

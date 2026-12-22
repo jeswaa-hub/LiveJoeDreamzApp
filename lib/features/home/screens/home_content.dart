@@ -29,6 +29,8 @@ import 'package:dream_community_app/core/services/pending_approval_sync_service.
 import 'package:dream_community_app/core/route/app_routes.dart';
 import 'package:dream_community_app/features/newsletter/services/newsletter_service.dart';
 import 'package:dream_community_app/features/newsletter/screens/newsletter_screen.dart';
+import 'package:dream_community_app/core/models/book_club_model.dart';
+import 'package:dream_community_app/features/book_club/services/book_club_service.dart';
 
 class HomeContent extends StatefulWidget {
   final VoidCallback? onProfileTap;
@@ -60,6 +62,7 @@ class HomeContentState extends State<HomeContent> {
   bool _journalLoading = true;
   NewsletterEditionModel? _latestNewsletter;
   bool _newsletterLoading = true;
+  BookClubBookModel? _activeBookClubBook;
 
   @override
   void initState() {
@@ -200,6 +203,18 @@ class HomeContentState extends State<HomeContent> {
     }).catchError((_) {
       if (mounted) setState(() => _newsletterLoading = false);
     });
+
+    BookClubService().getBooks().then((books) {
+      if (mounted && books.isNotEmpty) {
+        final active = _pickActiveMonthLiveBook(books);
+        setState(() {
+          _activeBookClubBook = active;
+        });
+        if (active?.coverImage != null && active!.coverImage!.isNotEmpty) {
+          DreamNetworkImage.prefetchAll([active.coverImage]);
+        }
+      }
+    }).catchError((_) {});
 
     ActivityService().getActivities().then((activities) {
       if (mounted) {
@@ -474,7 +489,11 @@ class HomeContentState extends State<HomeContent> {
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
                     child: GestureDetector(
                       onTap: () => Navigator.pushNamed(context, '/book-club'),
-                      child: _dreamBookClubSpotlightCard(context, hasAccess: true),
+                      child: _dreamBookClubSpotlightCard(
+                        context,
+                        hasAccess: true,
+                        liveBook: _activeBookClubBook,
+                      ),
                     ),
                   ),
                 ),
@@ -741,13 +760,15 @@ class HomeContentState extends State<HomeContent> {
       final morePodcasts = _podcasts
           .where((p) => p.id != podcast.id && !(p.isEarlyAccessWindow && !isCommunityMember))
           .map((p) => {
-                'id': p.id,
+                'videoId': p.id,
+                'videoType': 'podcast',
                 'title': p.title,
                 'subtitle': p.guestName != null && p.guestName!.isNotEmpty
                     ? 'with ${p.guestName}'
                     : (p.episodeNumber != null ? 'Ep ${p.episodeNumber}' : 'D.R.E.A.M Podcast'),
-                'video_url': p.videoUrl ?? '',
-                'thumbnail_url': p.thumbnailUrl,
+                'description': p.description,
+                'videoUrl': p.videoUrl ?? '',
+                'thumbnailUrl': p.thumbnailUrl,
                 'duration': p.durationSeconds != null && p.durationSeconds! > 0
                     ? '${p.durationSeconds! ~/ 60}:${(p.durationSeconds! % 60).toString().padLeft(2, '0')}'
                     : '',
@@ -778,7 +799,9 @@ class HomeContentState extends State<HomeContent> {
                 subtitle: podcast.guestName != null && podcast.guestName!.isNotEmpty
                     ? 'with ${podcast.guestName}'
                     : 'D.R.E.A.M Podcast',
+                description: podcast.description,
                 videoUrl: podcast.videoUrl ?? '',
+                captionsUrl: podcast.captionsUrl,
                 thumbnailUrl: podcast.thumbnailUrl,
                 moreVideos: morePodcasts,
                 videoType: 'podcast',
@@ -796,11 +819,14 @@ class HomeContentState extends State<HomeContent> {
       final moreMusicVideos = _musicVideos
           .where((v) => v.id != mv.id && !(v.isEarlyAccessWindow && !isCommunityMember))
           .map((v) => {
-                'id': v.id,
+                'videoId': v.id,
+                'videoType': 'music_video',
                 'title': v.title,
                 'subtitle': v.artistName,
-                'video_url': v.videoUrl ?? '',
-                'thumbnail_url': v.thumbnailUrl,
+                'description': v.description,
+                'videoUrl': v.videoUrl ?? '',
+                'captionsUrl': v.captionsUrl,
+                'thumbnailUrl': v.thumbnailUrl,
                 'duration': v.formattedDuration,
               })
           .toList();
@@ -825,7 +851,9 @@ class HomeContentState extends State<HomeContent> {
               builder: (_) => VideoDetailScreen(
                 title: mv.title,
                 subtitle: mv.artistName.isNotEmpty ? mv.artistName : 'Joe Dreamz',
+                description: mv.description,
                 videoUrl: mv.videoUrl ?? '',
+                captionsUrl: mv.captionsUrl,
                 thumbnailUrl: mv.thumbnailUrl,
                 moreVideos: moreMusicVideos,
                 videoType: 'music_video',
@@ -870,7 +898,7 @@ class HomeContentState extends State<HomeContent> {
               style: AppColors.geistBold(10).copyWith(color: AppColors.textMuted, letterSpacing: 2),
             ),
             GestureDetector(
-              onTap: () => onNavigateMedia?.call(items[safePage]['type'] == 'music_video' ? 0 : 1),
+              onTap: () => onNavigateMedia?.call(items[safePage]['type'] == 'music_video' ? 1 : 0),
               child: Row(
                 children: [
                   Text('See All', style: AppColors.geistBold(11).copyWith(color: AppColors.cyan)),
@@ -1423,8 +1451,74 @@ class HomeContentState extends State<HomeContent> {
     };
   }
 
-  static Widget _dreamBookClubSpotlightCard(BuildContext context, {required bool hasAccess}) {
-    final activeBook = _getActiveMonthBook();
+  static BookClubBookModel? _pickActiveMonthLiveBook(List<BookClubBookModel> books) {
+    if (books.isEmpty) return null;
+    const fullMonths = [
+      '', 'january', 'february', 'march', 'april', 'may', 'june',
+      'july', 'august', 'september', 'october', 'november', 'december',
+    ];
+    const shortMonths = [
+      '', 'jan', 'feb', 'mar', 'apr', 'may', 'jun',
+      'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+    ];
+    const cyclePillars = ['destination', 'reason', 'energy', 'amigos', 'mindset'];
+
+    final now = DateTime.now();
+    final curFull = fullMonths[now.month];
+    final curShort = shortMonths[now.month];
+
+    // 1. Exact month match (if Super Admin explicitly assigned the current month)
+    for (final b in books) {
+      final m = b.month.trim().toLowerCase();
+      if (m == curFull || m == curShort || m.startsWith(curShort)) {
+        return b;
+      }
+    }
+
+    // 2. Match current repeating 5-month D-R-E-A-M cycle pillar
+    final monthsSinceAnchor = (now.year - 2026) * 12 + (now.month - 9);
+    final idx = ((monthsSinceAnchor % 5) + 5) % 5;
+    final targetPillar = cyclePillars[idx];
+    for (final b in books) {
+      if (b.pillar.trim().toLowerCase() == targetPillar) {
+        return b;
+      }
+    }
+
+    return books[idx % books.length];
+  }
+
+  static Widget _dreamBookClubSpotlightCard(
+    BuildContext context, {
+    required bool hasAccess,
+    BookClubBookModel? liveBook,
+  }) {
+    final fallback = _getActiveMonthBook();
+    final displayTitle = (liveBook != null && liveBook.title.trim().isNotEmpty)
+        ? liveBook.title
+        : fallback['title']!;
+    final displayAuthor = (liveBook != null && liveBook.author.trim().isNotEmpty)
+        ? liveBook.author
+        : fallback['author']!;
+    final displayPillar = (liveBook != null && liveBook.pillar.trim().isNotEmpty)
+        ? liveBook.pillar
+        : fallback['pillar']!;
+    final displayMonth = fallback['month']!;
+    final liveCoverUrl = (liveBook?.coverImage != null && liveBook!.coverImage!.trim().isNotEmpty)
+        ? liveBook.coverImage!.trim()
+        : null;
+
+    Widget localAssetCover() => Image.asset(
+          fallback['cover']!,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => Container(
+            color: const Color(0xFF0E2238),
+            child: const Center(
+              child: Icon(Icons.auto_stories_rounded, color: AppColors.cyan, size: 26),
+            ),
+          ),
+        );
+
     return GestureDetector(
       onTap: () {
         if (hasAccess) {
@@ -1459,7 +1553,7 @@ class HomeContentState extends State<HomeContent> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // 3D Book Cover Artwork (Active Month)
+            // 3D Book Cover Artwork (Live API Cover with Local Asset Fallback)
             Container(
               width: 58,
               height: 84,
@@ -1474,16 +1568,14 @@ class HomeContentState extends State<HomeContent> {
                 ],
               ),
               clipBehavior: Clip.antiAlias,
-              child: Image.asset(
-                activeBook['cover']!,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  color: const Color(0xFF0E2238),
-                  child: const Center(
-                    child: Icon(Icons.auto_stories_rounded, color: AppColors.cyan, size: 26),
-                  ),
-                ),
-              ),
+              child: liveCoverUrl != null
+                  ? DreamNetworkImage(
+                      imageUrl: liveCoverUrl,
+                      fit: BoxFit.cover,
+                      cacheWidth: 200,
+                      placeholder: (_) => localAssetCover(),
+                    )
+                  : localAssetCover(),
             ),
             const SizedBox(width: 16),
 
@@ -1507,7 +1599,7 @@ class HomeContentState extends State<HomeContent> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '•  ${activeBook['pillar']} · ${activeBook['month']}',
+                          '•  $displayPillar · $displayMonth',
                           style: AppColors.geistMedium(10.5).copyWith(color: AppColors.textMuted),
                         ),
                       ],
@@ -1515,14 +1607,14 @@ class HomeContentState extends State<HomeContent> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    activeBook['title']!,
+                    displayTitle,
                     style: AppColors.soraBold(14).copyWith(color: Colors.white, height: 1.25),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'By ${activeBook['author']}',
+                    'By $displayAuthor',
                     style: AppColors.geistMedium(11).copyWith(color: AppColors.textMuted),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1555,8 +1647,22 @@ class HomeContentState extends State<HomeContent> {
     BuildContext context,
     NewsletterEditionModel? edition,
   ) {
-    final hasCover = edition?.coverUrl != null && edition!.coverUrl!.trim().isNotEmpty;
     final pageCount = edition?.imageUrls.length ?? 0;
+    final coverUrl = (edition != null && edition.imageUrls.isNotEmpty)
+        ? edition.imageUrls.first
+        : null;
+    final hasUploadedImage = coverUrl != null && coverUrl.isNotEmpty;
+
+    Widget dreamLogoFallback() => Padding(
+          padding: const EdgeInsets.all(6),
+          child: Image.asset(
+            'assets/images/dreamLgo.png',
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Center(
+              child: Icon(Icons.newspaper_rounded, color: AppColors.cyan, size: 26),
+            ),
+          ),
+        );
 
     return GestureDetector(
       onTap: () {
@@ -1591,14 +1697,14 @@ class HomeContentState extends State<HomeContent> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Newsletter Cover Image (or Minimalist Icon Fallback)
+            // Newsletter Cover Image (when uploaded) or Default D.R.E.A.M Logo Icon
             Container(
-              width: 58,
-              height: 78,
+              width: 62,
+              height: hasUploadedImage ? 80 : 62,
               decoration: BoxDecoration(
                 color: const Color(0xFF0E2238),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                borderRadius: BorderRadius.circular(hasUploadedImage ? 10 : 14),
+                border: Border.all(color: AppColors.cyan.withValues(alpha: 0.22)),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.45),
@@ -1608,18 +1714,14 @@ class HomeContentState extends State<HomeContent> {
                 ],
               ),
               clipBehavior: Clip.antiAlias,
-              child: hasCover
+              child: hasUploadedImage
                   ? DreamNetworkImage(
-                      imageUrl: edition.coverUrl,
+                      imageUrl: coverUrl,
                       fit: BoxFit.cover,
                       cacheWidth: 240,
-                      placeholder: (_) => const Center(
-                        child: Icon(Icons.newspaper_rounded, color: AppColors.cyan, size: 24),
-                      ),
+                      placeholder: (_) => dreamLogoFallback(),
                     )
-                  : const Center(
-                      child: Icon(Icons.newspaper_rounded, color: AppColors.cyan, size: 26),
-                    ),
+                  : dreamLogoFallback(),
             ),
             const SizedBox(width: 16),
 
